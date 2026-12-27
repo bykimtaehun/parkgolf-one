@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+:root {
+  --pg-primary: #1b5e3a;
+  --pg-primary-dark: #124229;
+  --pg-primary-light: #e6f2eb;
+  --pg-primary-soft: #cfe6d8;
+  --pg-accent: #d96b27;
+  --pg-accent-light: #fdeee4;
+  --pg-bg: #f6f7f2;
+  --pg-surface: #ffffff;
+  --pg-surface-alt: #eff2ea;
+  --pg-text: #14211a;
+  --pg-text-muted: #4a5b52;
+  --pg-border: #d6ddd4;
+}
+
+html {
+  font-size: 18px;
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+html[data-font-scale="normal"] {
+  font-size: 16px;
+}
+
+html[data-font-scale="large"] {
+  font-size: 18px;
+}
+
+html[data-font-scale="xlarge"] {
+  font-size: 20.5px;
+}
+
+body {
+  background-color: var(--pg-bg);
+  color: var(--pg-text);
+  font-family:
+    "Pretendard",
+    "Apple SD Gothic Neo",
+    "Noto Sans KR",
+    "Malgun Gothic",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* 터치 가독성 개선 */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #d96b27;
+  outline-offset: 2px;
+}
+
+/* 모바일 하단 안전 여백 */
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
