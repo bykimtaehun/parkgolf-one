@@ -135,6 +135,42 @@ export function calculateTeamScramble(card: RoundScorecard): TeamGameSummary {
   };
 }
 
+export function getRoundStandings(card: RoundScorecard): Array<{
+  memberId: string;
+  name: string;
+  total: number;
+  relative: number;
+  birdies: number;
+}> {
+  const parTotal = getParTotal(card.pars);
+  return card.players
+    .map((p) => {
+      const total = getPlayerTotal(p);
+      const birdies = p.scores.filter((s, idx) => s < card.pars[idx]).length;
+      return {
+        memberId: p.memberId,
+        name: p.name,
+        total,
+        relative: total - parTotal,
+        birdies,
+      };
+    })
+    .sort((a, b) => a.total - b.total);
+}
+
+export function groupScorecardsByDate(
+  scorecards: RoundScorecard[]
+): Array<{ date: string; rounds: RoundScorecard[] }> {
+  const map = new Map<string, RoundScorecard[]>();
+  const sorted = [...scorecards].sort((a, b) => b.date.localeCompare(a.date));
+  for (const sc of sorted) {
+    const list = map.get(sc.date) ?? [];
+    list.push(sc);
+    map.set(sc.date, list);
+  }
+  return Array.from(map.entries()).map(([date, rounds]) => ({ date, rounds }));
+}
+
 export const ROULETTE_MISSIONS = [
   '이번 홀 파(Par) 달성 시 전원 기립 박수!',
   '티샷 전에 파트너에게 응원 한마디 외치기',

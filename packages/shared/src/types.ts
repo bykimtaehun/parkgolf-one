@@ -106,13 +106,17 @@ export interface ScorecardPlayer {
   scores: number[]; // 9홀 기준
 }
 
+export type RoundStatus = '진행중' | '완료';
+
 export interface RoundScorecard {
   id: string;
   title: string;
   courseName: string;
-  date: string;
+  date: string; // YYYY-MM-DD
   pars: number[]; // 기본 Par 33 (9홀)
   players: ScorecardPlayer[];
+  status: RoundStatus;
+  memo?: string;
 }
 
 export type MiniGameType =
@@ -166,7 +170,8 @@ export interface AppState {
   ledger: LedgerEntry[];
   products: StoreProduct[];
   orders: StoreOrder[];
-  activeScorecard: RoundScorecard;
+  scorecards: RoundScorecard[];
+  activeScorecardId: string;
   partnerClubs: PartnerClub[];
   matches: InterclubMatch[];
   fontScale: FontScaleMode;

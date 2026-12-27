@@ -16,6 +16,7 @@ import {
 } from 'react-native-safe-area-context';
 import {
   ROULETTE_MISSIONS,
+  STANDARD_9HOLE_PARS,
   buildInviteMessage,
   buildSettlementShareText,
   calculateFinancialSummary,
@@ -29,15 +30,19 @@ import {
   getHoleScoreBadge,
   getParTotal,
   getPlayerTotal,
+  getRoundStandings,
+  groupScorecardsByDate,
   initialAppState,
   palette,
   splitCostPerPerson,
   type AppState,
   type FontScaleMode,
+  type RoundScorecard,
 } from '@parkgolf-one/shared';
 
-type MainTab = 'home' | 'play' | 'matches' | 'manage';
-type PlaySubTab = 'score' | 'fun' | 'rank';
+type MainTab = 'home' | 'play' | 'ranking' | 'matches' | 'manage';
+type PlaySubTab = 'score' | 'history' | 'fun';
+type RankingSubTab = 'overall' | 'byDate';
 type ManageSubTab = 'members' | 'reserve' | 'settle' | 'store';
 
 export default function App() {
@@ -52,6 +57,7 @@ function ParkGolfOneMobileApp() {
   const [state, setState] = useState<AppState>(initialAppState);
   const [tab, setTab] = useState<MainTab>('home');
   const [playSub, setPlaySub] = useState<PlaySubTab>('score');
+  const [rankingSub, setRankingSub] = useState<RankingSubTab>('overall');
   const [manageSub, setManageSub] = useState<ManageSubTab>('members');
   const [selectedHole, setSelectedHole] = useState(0);
   const [missionIdx, setMissionIdx] = useState(0);
@@ -60,6 +66,14 @@ function ParkGolfOneMobileApp() {
 
   const scale = fontScaleMultiplier[state.fontScale];
   const fs = (base: number) => Math.round(base * scale);
+
+  const activeScorecard: RoundScorecard = useMemo(() => {
+    return (
+      state.scorecards.find((sc) => sc.id === state.activeScorecardId) ??
+      state.scorecards[0] ??
+      initialAppState.scorecards[0]
+    );
+  }, [state.activeScorecardId, state.scorecards]);
 
   const summary = useMemo(
     () =>
@@ -73,12 +87,16 @@ function ParkGolfOneMobileApp() {
   );
 
   const skins = useMemo(
-    () => calculateSkinsGame(state.activeScorecard),
-    [state.activeScorecard]
+    () => calculateSkinsGame(activeScorecard),
+    [activeScorecard]
   );
   const teamGame = useMemo(
-    () => calculateTeamScramble(state.activeScorecard),
-    [state.activeScorecard]
+    () => calculateTeamScramble(activeScorecard),
+    [activeScorecard]
+  );
+  const dateGroups = useMemo(
+    () => groupScorecardsByDate(state.scorecards),
+    [state.scorecards]
   );
   const split = useMemo(
     () =>
@@ -132,19 +150,53 @@ function ParkGolfOneMobileApp() {
     }));
   };
 
+  const startNewGame = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const participants = state.members
+      .filter((m) => m.status === '활동')
+      .slice(0, 4)
+      .map((m) => ({
+        memberId: m.id,
+        name: m.name,
+        scores: [...STANDARD_9HOLE_PARS],
+      }));
+
+    const newCard: RoundScorecard = {
+      id: `sc-${Date.now()}`,
+      title: `${Number(today.slice(5, 7))}월 ${Number(today.slice(8, 10))}일 새 라운딩`,
+      courseName: state.club.homeCourse,
+      date: today,
+      status: '진행중',
+      pars: [...STANDARD_9HOLE_PARS],
+      players: participants,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      scorecards: [newCard, ...prev.scorecards],
+      activeScorecardId: newCard.id,
+    }));
+    setSelectedHole(0);
+    setPlaySub('score');
+    Alert.alert('새 게임 시작', `${newCard.title}이 시작되었습니다.`);
+  };
+
   const adjustScore = (playerIndex: number, delta: number) => {
     setState((prev) => ({
       ...prev,
-      activeScorecard: {
-        ...prev.activeScorecard,
-        players: prev.activeScorecard.players.map((p, idx) => {
-          if (idx !== playerIndex) return p;
-          const scores = p.scores.map((s, hIdx) =>
-            hIdx === selectedHole ? Math.min(12, Math.max(1, s + delta)) : s
-          );
-          return { ...p, scores };
-        }),
-      },
+      scorecards: prev.scorecards.map((sc) => {
+        if (sc.id !== prev.activeScorecardId) return sc;
+        return {
+          ...sc,
+          players: sc.players.map((p, idx) => {
+            if (idx !== playerIndex) return p;
+            const scores = p.scores.map((s, hIdx) =>
+              hIdx === selectedHole ? Math.min(12, Math.max(1, s + delta)) : s
+            );
+            return { ...p, scores };
+          }),
+        };
+      }),
     }));
   };
 
@@ -203,9 +255,8 @@ function ParkGolfOneMobileApp() {
   };
 
   const nextRound = state.reservations.find((r) => r.status === '모집중');
-  const card = state.activeScorecard;
-  const parTotal = getParTotal(card.pars);
-  const currentPar = card.pars[selectedHole];
+  const parTotal = getParTotal(activeScorecard.pars);
+  const currentPar = activeScorecard.pars[selectedHole];
 
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
@@ -214,7 +265,9 @@ function ParkGolfOneMobileApp() {
       {/* 헤더 + 글씨 크기 조절 */}
       <View style={styles.header}>
         <View>
-          <Text style={[styles.brand, { fontSize: fs(20) }]}>⛳ PARKGOLF ONE</Text>
+          <Text style={[styles.brand, { fontSize: fs(20) }]}>
+            ⛳ PARKGOLF ONE
+          </Text>
           <Text style={[styles.brandSub, { fontSize: fs(12) }]}>
             {state.club.name}
           </Text>
@@ -336,12 +389,21 @@ function ParkGolfOneMobileApp() {
 
         {tab === 'play' && (
           <View style={styles.sectionGap}>
+            <Pressable
+              style={[styles.bigBtn, { backgroundColor: palette.accent }]}
+              onPress={startNewGame}
+            >
+              <Text style={[styles.bigBtnText, { fontSize: fs(15) }]}>
+                + 새 게임(라운딩) 시작하기
+              </Text>
+            </Pressable>
+
             <View style={styles.subTabBar}>
               {(
                 [
                   ['score', '점수판'],
+                  ['history', '날짜별'],
                   ['fun', '재미게임'],
-                  ['rank', '랭킹'],
                 ] as const
               ).map(([id, label]) => (
                 <Pressable
@@ -367,15 +429,19 @@ function ParkGolfOneMobileApp() {
 
             {playSub === 'score' && (
               <View style={styles.card}>
+                <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
+                  {formatDateKorean(activeScorecard.date)} ·{' '}
+                  {activeScorecard.status}
+                </Text>
                 <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                  {card.title} (Par {parTotal})
+                  {activeScorecard.title} (Par {parTotal})
                 </Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   style={{ marginVertical: 10 }}
                 >
-                  {card.pars.map((par, idx) => {
+                  {activeScorecard.pars.map((par, idx) => {
                     const active = idx === selectedHole;
                     return (
                       <Pressable
@@ -412,7 +478,7 @@ function ParkGolfOneMobileApp() {
                   {selectedHole + 1}번 홀 · 기준 Par {currentPar}
                 </Text>
 
-                {card.players.map((p, idx) => {
+                {activeScorecard.players.map((p, idx) => {
                   const score = p.scores[selectedHole];
                   const badge = getHoleScoreBadge(score, currentPar);
                   const total = getPlayerTotal(p);
@@ -447,6 +513,60 @@ function ParkGolfOneMobileApp() {
                     </View>
                   );
                 })}
+              </View>
+            )}
+
+            {playSub === 'history' && (
+              <View style={styles.sectionGap}>
+                {dateGroups.map((group) => (
+                  <View key={group.date} style={styles.card}>
+                    <Text style={[styles.cardTitle, { fontSize: fs(16) }]}>
+                      📅 {formatDateKorean(group.date)} ({group.rounds.length}
+                      게임)
+                    </Text>
+                    {group.rounds.map((sc) => {
+                      const standings = getRoundStandings(sc);
+                      const winner = standings[0];
+                      return (
+                        <View key={sc.id} style={styles.itemBox}>
+                          <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
+                            [{sc.status}] {sc.title}
+                          </Text>
+                          <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
+                            {sc.courseName}
+                          </Text>
+                          {winner && (
+                            <Text
+                              style={[styles.accentValue, { fontSize: fs(14) }]}
+                            >
+                              🥇 1위 {winner.name} ({winner.total}타)
+                            </Text>
+                          )}
+                          <Pressable
+                            style={styles.bigBtnSoft}
+                            onPress={() => {
+                              setState((prev) => ({
+                                ...prev,
+                                activeScorecardId: sc.id,
+                              }));
+                              setSelectedHole(0);
+                              setPlaySub('score');
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.bigBtnTextSoft,
+                                { fontSize: fs(14) },
+                              ]}
+                            >
+                              점수판 열기
+                            </Text>
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ))}
               </View>
             )}
 
@@ -502,11 +622,43 @@ function ParkGolfOneMobileApp() {
                 </View>
               </View>
             )}
+          </View>
+        )}
 
-            {playSub === 'rank' && (
+        {tab === 'ranking' && (
+          <View style={styles.sectionGap}>
+            <View style={styles.subTabBar}>
+              {(
+                [
+                  ['overall', '전체 회원 랭킹'],
+                  ['byDate', '날짜별 우승 기록'],
+                ] as const
+              ).map(([id, label]) => (
+                <Pressable
+                  key={id}
+                  style={[
+                    styles.subTabBtn,
+                    rankingSub === id && styles.subTabBtnActive,
+                  ]}
+                  onPress={() => setRankingSub(id)}
+                >
+                  <Text
+                    style={[
+                      styles.subTabText,
+                      { fontSize: fs(14) },
+                      rankingSub === id && styles.subTabTextActive,
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {rankingSub === 'overall' ? (
               <View style={styles.card}>
                 <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                  🏆 이달의 평균 타수 랭킹
+                  🏆 전체 회원 랭킹
                 </Text>
                 {[...state.members]
                   .filter((m) => m.status === '활동')
@@ -514,13 +666,44 @@ function ParkGolfOneMobileApp() {
                   .map((m, i) => (
                     <View key={m.id} style={styles.listRow}>
                       <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
-                        {i + 1}위 {m.name} ({m.nickname})
+                        {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}위`}{' '}
+                        {m.name} ({m.nickname})
                       </Text>
                       <Text style={[styles.accentValue, { fontSize: fs(16) }]}>
                         {m.avgScore}타
                       </Text>
                     </View>
                   ))}
+              </View>
+            ) : (
+              <View style={styles.sectionGap}>
+                {dateGroups.map((group) => (
+                  <View key={group.date} style={styles.card}>
+                    <Text style={[styles.cardTitle, { fontSize: fs(16) }]}>
+                      📅 {formatDateKorean(group.date)}
+                    </Text>
+                    {group.rounds.map((sc) => {
+                      const standings = getRoundStandings(sc);
+                      return (
+                        <View key={sc.id} style={styles.itemBox}>
+                          <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
+                            {sc.title}
+                          </Text>
+                          {standings.map((s, idx) => (
+                            <Text
+                              key={s.memberId}
+                              style={[styles.bodyText, { fontSize: fs(14) }]}
+                            >
+                              {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`}{' '}
+                              {s.name} · {s.total}타 (
+                              {formatRelativeToPar(s.relative)})
+                            </Text>
+                          ))}
+                        </View>
+                      );
+                    })}
+                  </View>
+                ))}
               </View>
             )}
           </View>
@@ -786,14 +969,15 @@ function ParkGolfOneMobileApp() {
         )}
       </ScrollView>
 
-      {/* 하단 탭바 */}
+      {/* 하단 탭바 (5개 최상위 메뉴) */}
       <View style={styles.tabBar}>
         {(
           [
             ['home', '🏠', '홈'],
-            ['play', '⛳', '즐기기'],
+            ['play', '⛳', '라운딩'],
+            ['ranking', '🏆', '랭킹'],
             ['matches', '🤝', '교류전'],
-            ['manage', '📋', '모임관리'],
+            ['manage', '📋', '관리'],
           ] as const
         ).map(([id, icon, label]) => {
           const active = tab === id;
@@ -807,7 +991,7 @@ function ParkGolfOneMobileApp() {
               <Text
                 style={[
                   styles.tabLabel,
-                  { fontSize: fs(12) },
+                  { fontSize: Math.min(fs(12), 14) },
                   active && styles.tabLabelActive,
                 ]}
               >
@@ -1007,9 +1191,9 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface,
     borderTopWidth: 1,
     borderTopColor: palette.border,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     paddingVertical: 6,
-    gap: 4,
+    gap: 3,
   },
   tabItem: {
     flex: 1,
@@ -1020,7 +1204,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   tabItemActive: { backgroundColor: palette.primaryLight },
-  tabIcon: { fontSize: 20 },
+  tabIcon: { fontSize: 19 },
   tabLabel: { fontWeight: '800', color: palette.textMuted },
   tabLabelActive: { color: palette.primaryDark },
 });

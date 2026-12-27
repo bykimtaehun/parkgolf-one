@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Share2,
   Smartphone,
+  Trophy,
 } from 'lucide-react';
 import {
   buildInviteMessage,
@@ -23,6 +24,7 @@ import {
 } from './AppStore';
 import { HomeView } from './HomeView';
 import { PlayView } from './PlayView';
+import { RankingView } from './RankingView';
 import { MatchesView } from './MatchesView';
 import { ManageView } from './ManageView';
 import { BigButton, Modal } from './ui';
@@ -30,13 +32,39 @@ import { BigButton, Modal } from './ui';
 const NAV_ITEMS: Array<{
   id: MainTab;
   label: string;
+  shortLabel: string;
   desc: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'home', label: '홈', desc: '오늘의 소식', icon: Home },
-  { id: 'play', label: '즐기기', desc: '점수판·게임', icon: Flag },
-  { id: 'matches', label: '교류전', desc: '타 동호회전', icon: Handshake },
-  { id: 'manage', label: '모임관리', desc: '인원·정산·스토어', icon: ClipboardList },
+  { id: 'home', label: '홈', shortLabel: '홈', desc: '오늘의 소식', icon: Home },
+  {
+    id: 'play',
+    label: '라운딩',
+    shortLabel: '라운딩',
+    desc: '날짜별 점수·게임',
+    icon: Flag,
+  },
+  {
+    id: 'ranking',
+    label: '랭킹',
+    shortLabel: '랭킹',
+    desc: '순위·우승 기록',
+    icon: Trophy,
+  },
+  {
+    id: 'matches',
+    label: '교류전',
+    shortLabel: '교류전',
+    desc: '타 동호회전',
+    icon: Handshake,
+  },
+  {
+    id: 'manage',
+    label: '모임관리',
+    shortLabel: '관리',
+    desc: '인원·정산·스토어',
+    icon: ClipboardList,
+  },
 ];
 
 export function ParkGolfOneShell() {
@@ -177,6 +205,9 @@ export function ParkGolfOneShell() {
             />
           )}
           {activeTab === 'play' && <PlayView />}
+          {activeTab === 'ranking' && (
+            <RankingView onOpenRound={() => handleNavigate('play')} />
+          )}
           {activeTab === 'matches' && <MatchesView />}
           {activeTab === 'manage' && (
             <ManageView
@@ -192,7 +223,7 @@ export function ParkGolfOneShell() {
         className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[#D6DDD4] bg-white/98 backdrop-blur lg:hidden"
         aria-label="주요 메뉴"
       >
-        <div className="mx-auto grid max-w-xl grid-cols-4 px-2 pt-1.5">
+        <div className="mx-auto grid max-w-xl grid-cols-5 px-1.5 pt-1.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -201,13 +232,13 @@ export function ParkGolfOneShell() {
                 key={item.id}
                 type="button"
                 onClick={() => handleNavigate(item.id)}
-                className={`flex min-h-[3.8rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl transition ${
+                className={`flex min-h-[3.8rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-0.5 transition ${
                   active ? 'bg-[#E6F2EB] text-[#155E34]' : 'text-[#5A6C62]'
                 }`}
               >
-                <Icon className={`h-6 w-6 ${active ? 'stroke-[2.5]' : ''}`} />
-                <span className="text-[0.8rem] font-extrabold leading-none">
-                  {item.label}
+                <Icon className={`h-5 w-5 sm:h-6 sm:w-6 ${active ? 'stroke-[2.5]' : ''}`} />
+                <span className="whitespace-nowrap text-[0.76rem] font-extrabold leading-none sm:text-[0.8rem]">
+                  {item.shortLabel}
                 </span>
               </button>
             );

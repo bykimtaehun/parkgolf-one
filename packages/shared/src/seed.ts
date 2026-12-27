@@ -332,35 +332,102 @@ export const initialAppState: AppState = {
       createdAt: '2026-12-24',
     },
   ],
-  activeScorecard: {
-    id: 'sc1',
-    title: '난지 A코스 친선전',
-    courseName: '난지 한강 파크골프장 A코스 (9홀)',
-    date: '2026-12-25',
-    pars: [...STANDARD_9HOLE_PARS],
-    players: [
-      {
-        memberId: 'm1',
-        name: '김성호',
-        scores: [3, 4, 3, 3, 4, 3, 5, 2, 4],
-      },
-      {
-        memberId: 'm2',
-        name: '박영숙',
-        scores: [3, 5, 4, 3, 4, 4, 5, 3, 4],
-      },
-      {
-        memberId: 'm3',
-        name: '이정수',
-        scores: [2, 4, 4, 3, 3, 3, 4, 3, 4],
-      },
-      {
-        memberId: 'm4',
-        name: '최순자',
-        scores: [4, 4, 4, 3, 5, 3, 5, 3, 4],
-      },
-    ],
-  },
+  activeScorecardId: 'sc1',
+  scorecards: [
+    {
+      id: 'sc1',
+      title: '난지 A코스 친선전',
+      courseName: '난지 한강 파크골프장 A코스 (9홀)',
+      date: '2026-12-27',
+      status: '진행중',
+      memo: '연말 마지막 친선 라운딩 (스킨스 포함)',
+      pars: [...STANDARD_9HOLE_PARS],
+      players: [
+        {
+          memberId: 'm1',
+          name: '김성호',
+          scores: [3, 4, 3, 3, 4, 3, 5, 2, 4],
+        },
+        {
+          memberId: 'm2',
+          name: '박영숙',
+          scores: [3, 5, 4, 3, 4, 4, 5, 3, 4],
+        },
+        {
+          memberId: 'm3',
+          name: '이정수',
+          scores: [2, 4, 4, 3, 3, 3, 4, 3, 4],
+        },
+        {
+          memberId: 'm4',
+          name: '최순자',
+          scores: [4, 4, 4, 3, 5, 3, 5, 3, 4],
+        },
+      ],
+    },
+    {
+      id: 'sc2',
+      title: '여의도 오후 번개 라운딩',
+      courseName: '여의도 한강 파크골프장 B코스 (9홀)',
+      date: '2026-12-19',
+      status: '완료',
+      memo: '이정수 이사님 버디 2개 기록!',
+      pars: [...STANDARD_9HOLE_PARS],
+      players: [
+        {
+          memberId: 'm1',
+          name: '김성호',
+          scores: [3, 4, 4, 3, 3, 3, 5, 3, 4],
+        },
+        {
+          memberId: 'm3',
+          name: '이정수',
+          scores: [3, 3, 4, 3, 4, 2, 4, 3, 4],
+        },
+        {
+          memberId: 'm5',
+          name: '정대현',
+          scores: [4, 4, 4, 3, 4, 3, 5, 3, 4],
+        },
+        {
+          memberId: 'm6',
+          name: '한미경',
+          scores: [4, 5, 4, 4, 5, 3, 6, 3, 4],
+        },
+      ],
+    },
+    {
+      id: 'sc3',
+      title: '토요 아침 건강 라운딩',
+      courseName: '난지 한강 파크골프장 C코스 (9홀)',
+      date: '2026-12-12',
+      status: '완료',
+      memo: '날씨 맑음, 라운딩 후 따뜻한 국밥 식사',
+      pars: [...STANDARD_9HOLE_PARS],
+      players: [
+        {
+          memberId: 'm1',
+          name: '김성호',
+          scores: [3, 4, 4, 3, 4, 3, 4, 3, 3],
+        },
+        {
+          memberId: 'm2',
+          name: '박영숙',
+          scores: [3, 4, 4, 3, 4, 3, 5, 3, 4],
+        },
+        {
+          memberId: 'm4',
+          name: '최순자',
+          scores: [3, 5, 4, 3, 4, 4, 5, 3, 4],
+        },
+        {
+          memberId: 'm7',
+          name: '오병철',
+          scores: [3, 4, 3, 3, 4, 3, 5, 4, 4],
+        },
+      ],
+    },
+  ],
   partnerClubs: [
     {
       id: 'pc1',

@@ -9,7 +9,7 @@ import {
   Pencil,
   Share2,
   ShoppingBag,
-  Sparkles,
+  Trophy,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -144,11 +144,18 @@ export function HomeView({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           {
-            label: '점수 기록',
-            sub: '큰 글씨 점수판',
+            label: '라운딩 기록',
+            sub: '날짜별 점수판',
             icon: Flag,
             color: 'bg-[#E6F2EB] text-[#155E34]',
             action: () => onNavigate('play'),
+          },
+          {
+            label: '랭킹',
+            sub: '순위·우승 기록',
+            icon: Trophy,
+            color: 'bg-[#FAF3DC] text-[#8A6500]',
+            action: () => onNavigate('ranking'),
           },
           {
             label: '라운딩 예약',
@@ -163,13 +170,6 @@ export function HomeView({
             icon: Wallet,
             color: 'bg-[#E8F1FD] text-[#174EA6]',
             action: () => onNavigate('manage', 'settlement'),
-          },
-          {
-            label: '타 동호회전',
-            sub: '친선전 신청',
-            icon: Sparkles,
-            color: 'bg-[#FAF3DC] text-[#8A6500]',
-            action: () => onNavigate('matches'),
           },
         ].map((item) => {
           const Icon = item.icon;

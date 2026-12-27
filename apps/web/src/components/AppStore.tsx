@@ -5,9 +5,11 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from 'react';
 import {
+  STANDARD_9HOLE_PARS,
   initialAppState,
   type AppState,
   type FontScaleMode,
@@ -19,17 +21,19 @@ import {
   type MemberRole,
   type OrderStatus,
   type Reservation,
+  type RoundScorecard,
   type StoreCategory,
   type StoreProduct,
 } from '@parkgolf-one/shared';
 
 const STORAGE_KEY = 'parkgolf_one_state_v1';
 
-export type MainTab = 'home' | 'play' | 'matches' | 'manage';
+export type MainTab = 'home' | 'play' | 'ranking' | 'matches' | 'manage';
 export type ManageSubTab = 'members' | 'reservations' | 'settlement' | 'store';
 
 interface AppContextValue {
   state: AppState;
+  activeScorecard: RoundScorecard;
   hydrated: boolean;
   toast: string | null;
   showToast: (msg: string) => void;
@@ -63,6 +67,16 @@ interface AppContextValue {
   addProduct: (input: Omit<StoreProduct, 'id'>) => void;
   createOrder: (productId: string, memberId: string, qty: number) => boolean;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  selectScorecard: (scorecardId: string) => void;
+  createScorecard: (input: {
+    title: string;
+    courseName: string;
+    date: string;
+    playerIds: string[];
+    memo?: string;
+  }) => string | null;
+  toggleScorecardStatus: (scorecardId: string) => void;
+  deleteScorecard: (scorecardId: string) => void;
   adjustScore: (playerIndex: number, holeIndex: number, delta: number) => void;
   resetScorecard: () => void;
   createMatchRequest: (input: {
@@ -94,6 +108,57 @@ function getTodayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/**
+ * 이전 버전 localStorage(activeScorecard 단일 구조)도 안전하게 마이그레이션
+ */
+function migrateSavedState(raw: unknown): AppState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<AppState> & {
+    activeScorecard?: Omit<RoundScorecard, 'status'> & {
+      status?: RoundScorecard['status'];
+    };
+  };
+  if (!obj.club || !Array.isArray(obj.members)) return null;
+
+  if (Array.isArray(obj.scorecards) && obj.scorecards.length > 0) {
+    const normalized = obj.scorecards.map((sc) => ({
+      ...sc,
+      status: sc.status ?? '진행중',
+    }));
+    const activeId =
+      obj.activeScorecardId &&
+      normalized.some((sc) => sc.id === obj.activeScorecardId)
+        ? obj.activeScorecardId
+        : normalized[0].id;
+    return {
+      ...initialAppState,
+      ...obj,
+      scorecards: normalized,
+      activeScorecardId: activeId,
+    };
+  }
+
+  if (obj.activeScorecard) {
+    const migratedCard: RoundScorecard = {
+      ...obj.activeScorecard,
+      status: obj.activeScorecard.status ?? '진행중',
+    };
+    return {
+      ...initialAppState,
+      ...obj,
+      scorecards: [migratedCard, ...initialAppState.scorecards.slice(1)],
+      activeScorecardId: migratedCard.id,
+    };
+  }
+
+  return {
+    ...initialAppState,
+    ...obj,
+    scorecards: initialAppState.scorecards,
+    activeScorecardId: initialAppState.activeScorecardId,
+  };
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(initialAppState);
   const [hydrated, setHydrated] = useState(false);
@@ -103,10 +168,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        const parsed = JSON.parse(saved) as AppState;
-        if (parsed && parsed.club && Array.isArray(parsed.members)) {
-          setState(parsed);
-        }
+        const parsed = migrateSavedState(JSON.parse(saved));
+        if (parsed) setState(parsed);
       }
     } catch {
       // ignore corrupted local storage
@@ -124,6 +187,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // ignore storage quota errors
     }
   }, [state, hydrated]);
+
+  const activeScorecard = useMemo(() => {
+    return (
+      state.scorecards.find((sc) => sc.id === state.activeScorecardId) ??
+      state.scorecards[0] ??
+      initialAppState.scorecards[0]
+    );
+  }, [state.activeScorecardId, state.scorecards]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -408,21 +479,125 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const selectScorecard = useCallback(
+    (scorecardId: string) => {
+      setState((prev) => {
+        if (!prev.scorecards.some((sc) => sc.id === scorecardId)) return prev;
+        return { ...prev, activeScorecardId: scorecardId };
+      });
+    },
+    []
+  );
+
+  const createScorecard = useCallback(
+    (input: {
+      title: string;
+      courseName: string;
+      date: string;
+      playerIds: string[];
+      memo?: string;
+    }) => {
+      const players = input.playerIds
+        .map((id) => state.members.find((m) => m.id === id))
+        .filter((m): m is Member => Boolean(m))
+        .map((m) => ({
+          memberId: m.id,
+          name: m.name,
+          scores: [...STANDARD_9HOLE_PARS],
+        }));
+
+      if (players.length === 0) {
+        showToast('최소 1명 이상의 참가 선수를 선택해주세요.');
+        return null;
+      }
+
+      const newId = makeId('sc');
+      const newCard: RoundScorecard = {
+        id: newId,
+        title: input.title.trim() || `${input.date} 친선 라운딩`,
+        courseName: input.courseName.trim() || state.club.homeCourse,
+        date: input.date || getTodayIso(),
+        status: '진행중',
+        memo: input.memo?.trim() || undefined,
+        pars: [...STANDARD_9HOLE_PARS],
+        players,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        scorecards: [newCard, ...prev.scorecards],
+        activeScorecardId: newId,
+      }));
+      showToast(`새 게임 "${newCard.title}"이 시작되었습니다! ⛳`);
+      return newId;
+    },
+    [showToast, state.club.homeCourse, state.members]
+  );
+
+  const toggleScorecardStatus = useCallback(
+    (scorecardId: string) => {
+      setState((prev) => {
+        const target = prev.scorecards.find((sc) => sc.id === scorecardId);
+        if (!target) return prev;
+        const nextStatus: RoundScorecard['status'] =
+          target.status === '완료' ? '진행중' : '완료';
+        showToast(
+          nextStatus === '완료'
+            ? `"${target.title}" 기록이 완료 처리되었습니다.`
+            : `"${target.title}"을 다시 수정할 수 있도록 열었습니다.`
+        );
+        return {
+          ...prev,
+          scorecards: prev.scorecards.map((sc) =>
+            sc.id === scorecardId ? { ...sc, status: nextStatus } : sc
+          ),
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const deleteScorecard = useCallback(
+    (scorecardId: string) => {
+      setState((prev) => {
+        if (prev.scorecards.length <= 1) {
+          showToast('최소 1개의 게임 기록은 남겨두어야 합니다.');
+          return prev;
+        }
+        const remaining = prev.scorecards.filter((sc) => sc.id !== scorecardId);
+        const nextActive =
+          prev.activeScorecardId === scorecardId
+            ? remaining[0].id
+            : prev.activeScorecardId;
+        showToast('게임 기록이 삭제되었습니다.');
+        return {
+          ...prev,
+          scorecards: remaining,
+          activeScorecardId: nextActive,
+        };
+      });
+    },
+    [showToast]
+  );
+
   const adjustScore = useCallback(
     (playerIndex: number, holeIndex: number, delta: number) => {
       setState((prev) => ({
         ...prev,
-        activeScorecard: {
-          ...prev.activeScorecard,
-          players: prev.activeScorecard.players.map((p, pIdx) => {
-            if (pIdx !== playerIndex) return p;
-            const nextScores = p.scores.map((s, hIdx) => {
-              if (hIdx !== holeIndex) return s;
-              return Math.min(12, Math.max(1, s + delta));
-            });
-            return { ...p, scores: nextScores };
-          }),
-        },
+        scorecards: prev.scorecards.map((sc) => {
+          if (sc.id !== prev.activeScorecardId) return sc;
+          return {
+            ...sc,
+            players: sc.players.map((p, pIdx) => {
+              if (pIdx !== playerIndex) return p;
+              const nextScores = p.scores.map((s, hIdx) => {
+                if (hIdx !== holeIndex) return s;
+                return Math.min(12, Math.max(1, s + delta));
+              });
+              return { ...p, scores: nextScores };
+            }),
+          };
+        }),
       }));
     },
     []
@@ -431,15 +606,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const resetScorecard = useCallback(() => {
     setState((prev) => ({
       ...prev,
-      activeScorecard: {
-        ...prev.activeScorecard,
-        players: prev.activeScorecard.players.map((p) => ({
-          ...p,
-          scores: [...prev.activeScorecard.pars],
-        })),
-      },
+      scorecards: prev.scorecards.map((sc) => {
+        if (sc.id !== prev.activeScorecardId) return sc;
+        return {
+          ...sc,
+          players: sc.players.map((p) => ({
+            ...p,
+            scores: [...sc.pars],
+          })),
+        };
+      }),
     }));
-    showToast('스코어카드가 기준 타수(Par)로 초기화되었습니다.');
+    showToast('선택된 게임의 타수가 기준 타수(Par)로 초기화되었습니다.');
   }, [showToast]);
 
   const createMatchRequest = useCallback(
@@ -508,6 +686,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     <AppContext.Provider
       value={{
         state,
+        activeScorecard,
         hydrated,
         toast,
         showToast,
@@ -525,6 +704,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addProduct,
         createOrder,
         updateOrderStatus,
+        selectScorecard,
+        createScorecard,
+        toggleScorecardStatus,
+        deleteScorecard,
         adjustScore,
         resetScorecard,
         createMatchRequest,
