@@ -15,13 +15,10 @@ import {
   SafeAreaView,
 } from 'react-native-safe-area-context';
 import {
-  ROULETTE_MISSIONS,
   STANDARD_9HOLE_PARS,
   buildInviteMessage,
   buildSettlementShareText,
   calculateFinancialSummary,
-  calculateSkinsGame,
-  calculateTeamScramble,
   fontScaleLabels,
   fontScaleMultiplier,
   formatDateKorean,
@@ -41,8 +38,7 @@ import {
 } from '@parkgolf-one/shared';
 
 type MainTab = 'home' | 'play' | 'ranking' | 'matches' | 'manage';
-type PlaySubTab = 'score' | 'history' | 'fun';
-type RankingSubTab = 'overall' | 'byDate';
+type PlaySubTab = 'score' | 'history';
 type ManageSubTab = 'members' | 'reserve' | 'settle' | 'store';
 
 export default function App() {
@@ -57,10 +53,8 @@ function ParkGolfOneMobileApp() {
   const [state, setState] = useState<AppState>(initialAppState);
   const [tab, setTab] = useState<MainTab>('home');
   const [playSub, setPlaySub] = useState<PlaySubTab>('score');
-  const [rankingSub, setRankingSub] = useState<RankingSubTab>('overall');
   const [manageSub, setManageSub] = useState<ManageSubTab>('members');
   const [selectedHole, setSelectedHole] = useState(0);
-  const [missionIdx, setMissionIdx] = useState(0);
   const [splitTotal, setSplitTotal] = useState('125000');
   const [splitCount, setSplitCount] = useState('6');
 
@@ -86,14 +80,6 @@ function ParkGolfOneMobileApp() {
     [state]
   );
 
-  const skins = useMemo(
-    () => calculateSkinsGame(activeScorecard),
-    [activeScorecard]
-  );
-  const teamGame = useMemo(
-    () => calculateTeamScramble(activeScorecard),
-    [activeScorecard]
-  );
   const dateGroups = useMemo(
     () => groupScorecardsByDate(state.scorecards),
     [state.scorecards]
@@ -402,8 +388,7 @@ function ParkGolfOneMobileApp() {
               {(
                 [
                   ['score', '점수판'],
-                  ['history', '날짜별'],
-                  ['fun', '재미게임'],
+                  ['history', '날짜별 기록'],
                 ] as const
               ).map(([id, label]) => (
                 <Pressable
@@ -570,142 +555,28 @@ function ParkGolfOneMobileApp() {
               </View>
             )}
 
-            {playSub === 'fun' && (
-              <View style={styles.sectionGap}>
-                <View style={styles.card}>
-                  <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                    스킨스 포인트 게임
-                  </Text>
-                  {Object.entries(skins.totals).map(([name, pts]) => (
-                    <View key={name} style={styles.listRow}>
-                      <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
-                        {name}
-                      </Text>
-                      <Text style={[styles.accentValue, { fontSize: fs(17) }]}>
-                        {pts}점
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-
-                <View style={styles.card}>
-                  <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                    청팀 vs 홍팀 베스트볼
-                  </Text>
-                  <Text style={[styles.bodyText, { fontSize: fs(15) }]}>
-                    청팀 {teamGame.teamATotal}타 vs 홍팀 {teamGame.teamBTotal}타
-                  </Text>
-                  <Text style={[styles.accentValue, { fontSize: fs(16) }]}>
-                    {teamGame.winnerLabel}
-                  </Text>
-                </View>
-
-                <View style={[styles.card, styles.noticeCard]}>
-                  <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                    🎲 행운의 웃음 미션
-                  </Text>
-                  <Text style={[styles.bodyText, { fontSize: fs(16) }]}>
-                    {ROULETTE_MISSIONS[missionIdx]}
-                  </Text>
-                  <Pressable
-                    style={[styles.bigBtn, { backgroundColor: palette.accent }]}
-                    onPress={() =>
-                      setMissionIdx(
-                        Math.floor(Math.random() * ROULETTE_MISSIONS.length)
-                      )
-                    }
-                  >
-                    <Text style={[styles.bigBtnText, { fontSize: fs(15) }]}>
-                      다른 미션 뽑기
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
           </View>
         )}
 
         {tab === 'ranking' && (
-          <View style={styles.sectionGap}>
-            <View style={styles.subTabBar}>
-              {(
-                [
-                  ['overall', '전체 회원 랭킹'],
-                  ['byDate', '날짜별 우승 기록'],
-                ] as const
-              ).map(([id, label]) => (
-                <Pressable
-                  key={id}
-                  style={[
-                    styles.subTabBtn,
-                    rankingSub === id && styles.subTabBtnActive,
-                  ]}
-                  onPress={() => setRankingSub(id)}
-                >
-                  <Text
-                    style={[
-                      styles.subTabText,
-                      { fontSize: fs(14) },
-                      rankingSub === id && styles.subTabTextActive,
-                    ]}
-                  >
-                    {label}
+          <View style={styles.card}>
+            <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
+              🏆 전체 회원 랭킹
+            </Text>
+            {[...state.members]
+              .filter((m) => m.status === '활동')
+              .sort((a, b) => a.avgScore - b.avgScore)
+              .map((m, i) => (
+                <View key={m.id} style={styles.listRow}>
+                  <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
+                    {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}위`}{' '}
+                    {m.name} ({m.nickname})
                   </Text>
-                </Pressable>
+                  <Text style={[styles.accentValue, { fontSize: fs(16) }]}>
+                    {m.avgScore}타
+                  </Text>
+                </View>
               ))}
-            </View>
-
-            {rankingSub === 'overall' ? (
-              <View style={styles.card}>
-                <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                  🏆 전체 회원 랭킹
-                </Text>
-                {[...state.members]
-                  .filter((m) => m.status === '활동')
-                  .sort((a, b) => a.avgScore - b.avgScore)
-                  .map((m, i) => (
-                    <View key={m.id} style={styles.listRow}>
-                      <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
-                        {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}위`}{' '}
-                        {m.name} ({m.nickname})
-                      </Text>
-                      <Text style={[styles.accentValue, { fontSize: fs(16) }]}>
-                        {m.avgScore}타
-                      </Text>
-                    </View>
-                  ))}
-              </View>
-            ) : (
-              <View style={styles.sectionGap}>
-                {dateGroups.map((group) => (
-                  <View key={group.date} style={styles.card}>
-                    <Text style={[styles.cardTitle, { fontSize: fs(16) }]}>
-                      📅 {formatDateKorean(group.date)}
-                    </Text>
-                    {group.rounds.map((sc) => {
-                      const standings = getRoundStandings(sc);
-                      return (
-                        <View key={sc.id} style={styles.itemBox}>
-                          <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
-                            {sc.title}
-                          </Text>
-                          {standings.map((s, idx) => (
-                            <Text
-                              key={s.memberId}
-                              style={[styles.bodyText, { fontSize: fs(14) }]}
-                            >
-                              {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`}{' '}
-                              {s.name} · {s.total}타 (
-                              {formatRelativeToPar(s.relative)})
-                            </Text>
-                          ))}
-                        </View>
-                      );
-                    })}
-                  </View>
-                ))}
-              </View>
-            )}
           </View>
         )}
 

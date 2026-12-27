@@ -205,9 +205,7 @@ export function ParkGolfOneShell() {
             />
           )}
           {activeTab === 'play' && <PlayView />}
-          {activeTab === 'ranking' && (
-            <RankingView onOpenRound={() => handleNavigate('play')} />
-          )}
+          {activeTab === 'ranking' && <RankingView />}
           {activeTab === 'matches' && <MatchesView />}
           {activeTab === 'manage' && (
             <ManageView

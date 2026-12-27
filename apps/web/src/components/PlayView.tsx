@@ -4,17 +4,12 @@ import React, { useMemo, useState } from 'react';
 import {
   CalendarDays,
   CheckCircle2,
-  Dices,
   Minus,
   Plus,
   RotateCcw,
   Trash2,
-  Users,
 } from 'lucide-react';
 import {
-  ROULETTE_MISSIONS,
-  calculateSkinsGame,
-  calculateTeamScramble,
   formatDateKorean,
   formatRelativeToPar,
   getHoleScoreBadge,
@@ -26,7 +21,7 @@ import {
 import { useAppStore } from './AppStore';
 import { Badge, BigButton, Card, FieldLabel, Modal, inputClassName } from './ui';
 
-type PlaySubTab = 'scorecard' | 'history' | 'minigame';
+type PlaySubTab = 'scorecard' | 'history';
 
 export function PlayView() {
   const {
@@ -42,8 +37,6 @@ export function PlayView() {
 
   const [subTab, setSubTab] = useState<PlaySubTab>('scorecard');
   const [selectedHole, setSelectedHole] = useState(0);
-  const [missionIndex, setMissionIndex] = useState(0);
-  const [spinning, setSpinning] = useState(false);
 
   // 새 게임 시작 모달 상태
   const activeMembers = useMemo(
@@ -68,26 +61,17 @@ export function PlayView() {
   const parTotal = getParTotal(card.pars);
   const currentPar = card.pars[selectedHole];
 
-  const skins = useMemo(() => calculateSkinsGame(card), [card]);
-  const teamGame = useMemo(() => calculateTeamScramble(card), [card]);
   const dateGroups = useMemo(
     () => groupScorecardsByDate(state.scorecards),
     [state.scorecards]
   );
 
-  const spinRoulette = () => {
-    setSpinning(true);
-    window.setTimeout(() => {
-      const next = Math.floor(Math.random() * ROULETTE_MISSIONS.length);
-      setMissionIndex(next);
-      setSpinning(false);
-    }, 550);
-  };
-
   const openNewGameModal = () => {
     const today = new Date().toISOString().slice(0, 10);
     setGameDate(today);
-    setGameTitle(`${Number(today.slice(5, 7))}월 ${Number(today.slice(8, 10))}일 친선 라운딩`);
+    setGameTitle(
+      `${Number(today.slice(5, 7))}월 ${Number(today.slice(8, 10))}일 친선 라운딩`
+    );
     setGameCourse(state.club.homeCourse);
     setGameMemo('');
     setSelectedPlayerIds(activeMembers.slice(0, 4).map((m) => m.id));
@@ -120,21 +104,20 @@ export function PlayView() {
         </BigButton>
       </div>
 
-      {/* 상단 탭 */}
-      <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#D6DDD4] bg-white p-1.5">
+      {/* 상단 탭 (라운딩 핵심 2개) */}
+      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#D6DDD4] bg-white p-1.5">
         {[
           { id: 'scorecard' as const, label: '점수판' },
           {
             id: 'history' as const,
             label: `날짜별 기록 (${state.scorecards.length})`,
           },
-          { id: 'minigame' as const, label: '재미게임' },
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setSubTab(tab.id)}
-            className={`min-h-[2.9rem] cursor-pointer rounded-xl px-1.5 text-[0.9rem] font-extrabold transition sm:text-[0.95rem] ${
+            className={`min-h-[2.95rem] cursor-pointer rounded-xl px-2 text-[0.95rem] font-extrabold transition ${
               subTab === tab.id
                 ? 'bg-[#1B5E3A] text-white shadow-sm'
                 : 'text-[#4A5B52] hover:bg-[#EFF2EA]'
@@ -489,7 +472,7 @@ export function PlayView() {
                         {standings.map((s, idx) => (
                           <span
                             key={s.memberId}
-                            className="tabular-nums rounded-lg bg-white px-2.5 py-1 text-[0.82rem] font-bold text-[#243129] border border-[#E2E7DF]"
+                            className="tabular-nums rounded-lg border border-[#E2E7DF] bg-white px-2.5 py-1 text-[0.82rem] font-bold text-[#243129]"
                           >
                             {idx + 1}. {s.name} {s.total}타
                           </span>
@@ -540,120 +523,6 @@ export function PlayView() {
               </div>
             </Card>
           ))}
-        </div>
-      )}
-
-      {subTab === 'minigame' && (
-        <div className="space-y-4">
-          <Card className="bg-[#F2F8F4] border-[#CFE6D8]">
-            <p className="text-[0.84rem] font-bold text-[#155E34]">
-              현재 연동된 게임
-            </p>
-            <p className="mt-0.5 text-[1.04rem] font-extrabold text-[#124229]">
-              {formatDateKorean(card.date)} · {card.title}
-            </p>
-          </Card>
-
-          {/* 스킨스 게임 */}
-          <Card>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[1.1rem] font-extrabold">
-                스킨스 포인트 게임
-              </h2>
-              <Badge tone="blue">실시간 점수 연동</Badge>
-            </div>
-            <p className="mt-1 text-[0.88rem] text-[#4A5B52]">
-              각 홀에서 혼자 최저타를 치면 포인트를 가져가고, 동타면 다음 홀로
-              이월됩니다!
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2.5">
-              {Object.entries(skins.totals)
-                .sort((a, b) => b[1] - a[1])
-                .map(([name, pts]) => (
-                  <div
-                    key={name}
-                    className="flex items-center justify-between rounded-xl bg-[#F6F7F2] px-3.5 py-3"
-                  >
-                    <span className="font-extrabold text-[#14211A]">{name}</span>
-                    <span className="tabular-nums text-[1.15rem] font-extrabold text-[#1B5E3A]">
-                      {pts}점
-                    </span>
-                  </div>
-                ))}
-            </div>
-          </Card>
-
-          {/* 청팀 vs 홍팀 */}
-          <Card>
-            <div className="flex items-center gap-2">
-              <Users className="h-5 w-5 text-[#1B5E3A]" />
-              <h2 className="text-[1.1rem] font-extrabold">
-                청팀 vs 홍팀 베스트볼
-              </h2>
-            </div>
-            <p className="mt-1 text-[0.88rem] text-[#4A5B52]">
-              홀마다 팀원 중 더 잘 친 점수를 합산하는 협동전입니다.
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <div className="rounded-2xl border-2 border-[#C4DBF9] bg-[#E8F1FD] p-3.5 text-center">
-                <p className="text-[0.9rem] font-extrabold text-[#174EA6]">
-                  {teamGame.teamAName}
-                </p>
-                <p className="mt-0.5 text-[0.82rem] text-[#355A8A]">
-                  {teamGame.teamAPlayers.join(', ')}
-                </p>
-                <p className="tabular-nums mt-2 text-[1.6rem] font-extrabold text-[#174EA6]">
-                  {teamGame.teamATotal}타
-                </p>
-              </div>
-              <div className="rounded-2xl border-2 border-[#F4C4BE] bg-[#FCE8E6] p-3.5 text-center">
-                <p className="text-[0.9rem] font-extrabold text-[#A42218]">
-                  {teamGame.teamBName}
-                </p>
-                <p className="mt-0.5 text-[0.82rem] text-[#8E3A33]">
-                  {teamGame.teamBPlayers.join(', ')}
-                </p>
-                <p className="tabular-nums mt-2 text-[1.6rem] font-extrabold text-[#A42218]">
-                  {teamGame.teamBTotal}타
-                </p>
-              </div>
-            </div>
-            <p className="mt-3 rounded-xl bg-[#E6F2EB] py-2.5 text-center text-[0.95rem] font-extrabold text-[#124229]">
-              현재 결과: {teamGame.winnerLabel}
-            </p>
-          </Card>
-
-          {/* 행운의 미션 룰렛 */}
-          <Card className="border-[#EAD694] bg-[#FFFDF4]">
-            <div className="flex items-center gap-2">
-              <Dices className="h-5 w-5 text-[#B34F15]" />
-              <h2 className="text-[1.1rem] font-extrabold">행운의 웃음 미션</h2>
-            </div>
-            <p className="mt-1 text-[0.88rem] text-[#4A5B52]">
-              돈내기 대신 유쾌하고 부담 없는 미션으로 라운딩이 두 배
-              재미있어져요!
-            </p>
-            <div className="mt-3 rounded-2xl border-2 border-dashed border-[#D96B27] bg-white p-5 text-center">
-              <p
-                className={`text-[1.1rem] font-extrabold text-[#14211A] transition ${
-                  spinning ? 'opacity-40' : 'opacity-100'
-                }`}
-              >
-                {spinning
-                  ? '오늘의 미션을 고르는 중...'
-                  : ROULETTE_MISSIONS[missionIndex]}
-              </p>
-            </div>
-            <BigButton
-              variant="accent"
-              className="mt-3 w-full"
-              onClick={spinRoulette}
-              disabled={spinning}
-            >
-              <Dices className="h-5 w-5" />
-              다른 재미 미션 뽑기
-            </BigButton>
-          </Card>
         </div>
       )}
 
@@ -746,7 +615,7 @@ export function PlayView() {
               className={inputClassName}
               value={gameMemo}
               onChange={(e) => setGameMemo(e.target.value)}
-              placeholder="예: 스킨스 게임, 날씨 좋음"
+              placeholder="예: 오전 라운딩, 날씨 좋음"
             />
           </div>
           <div className="flex gap-2">
