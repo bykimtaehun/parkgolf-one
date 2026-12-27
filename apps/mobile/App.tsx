@@ -38,7 +38,7 @@ import {
 } from '@parkgolf-one/shared';
 
 type MainTab = 'home' | 'play' | 'ranking' | 'matches' | 'manage';
-type PlaySubTab = 'score' | 'history';
+type RankingSubTab = 'byDate' | 'overall';
 type ManageSubTab = 'members' | 'reserve' | 'settle' | 'store';
 
 export default function App() {
@@ -52,7 +52,7 @@ export default function App() {
 function ParkGolfOneMobileApp() {
   const [state, setState] = useState<AppState>(initialAppState);
   const [tab, setTab] = useState<MainTab>('home');
-  const [playSub, setPlaySub] = useState<PlaySubTab>('score');
+  const [rankingSub, setRankingSub] = useState<RankingSubTab>('byDate');
   const [manageSub, setManageSub] = useState<ManageSubTab>('members');
   const [selectedHole, setSelectedHole] = useState(0);
   const [splitTotal, setSplitTotal] = useState('125000');
@@ -163,7 +163,6 @@ function ParkGolfOneMobileApp() {
       activeScorecardId: newCard.id,
     }));
     setSelectedHole(0);
-    setPlaySub('score');
     Alert.alert('새 게임 시작', `${newCard.title}이 시작되었습니다.`);
   };
 
@@ -384,26 +383,116 @@ function ParkGolfOneMobileApp() {
               </Text>
             </Pressable>
 
+            <View style={styles.card}>
+              <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
+                {formatDateKorean(activeScorecard.date)} ·{' '}
+                {activeScorecard.status}
+              </Text>
+              <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
+                {activeScorecard.title} (Par {parTotal})
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginVertical: 10 }}
+              >
+                {activeScorecard.pars.map((par, idx) => {
+                  const active = idx === selectedHole;
+                  return (
+                    <Pressable
+                      key={idx}
+                      onPress={() => setSelectedHole(idx)}
+                      style={[
+                        styles.holeChip,
+                        active && styles.holeChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.holeChipTitle,
+                          { fontSize: fs(14) },
+                          active && styles.holeChipTextActive,
+                        ]}
+                      >
+                        {idx + 1}홀
+                      </Text>
+                      <Text
+                        style={[
+                          styles.holeChipSub,
+                          active && styles.holeChipTextActive,
+                        ]}
+                      >
+                        P{par}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={[styles.mutedText, { fontSize: fs(14) }]}>
+                {selectedHole + 1}번 홀 · 기준 Par {currentPar}
+              </Text>
+
+              {activeScorecard.players.map((p, idx) => {
+                const score = p.scores[selectedHole];
+                const badge = getHoleScoreBadge(score, currentPar);
+                const total = getPlayerTotal(p);
+                return (
+                  <View key={p.memberId} style={styles.scoreRow}>
+                    <View>
+                      <Text style={[styles.rowTitle, { fontSize: fs(16) }]}>
+                        {p.name} · {badge.shortLabel}
+                      </Text>
+                      <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
+                        누적 {total}타 ({formatRelativeToPar(total - parTotal)})
+                      </Text>
+                    </View>
+                    <View style={styles.stepper}>
+                      <Pressable
+                        style={styles.stepBtnMinus}
+                        onPress={() => adjustScore(idx, -1)}
+                      >
+                        <Text style={styles.stepBtnMinusText}>−</Text>
+                      </Pressable>
+                      <Text style={[styles.scoreNum, { fontSize: fs(22) }]}>
+                        {score}
+                      </Text>
+                      <Pressable
+                        style={styles.stepBtnPlus}
+                        onPress={() => adjustScore(idx, 1)}
+                      >
+                        <Text style={styles.stepBtnPlusText}>+</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {tab === 'ranking' && (
+          <View style={styles.sectionGap}>
             <View style={styles.subTabBar}>
               {(
                 [
-                  ['score', '점수판'],
-                  ['history', '날짜별 기록'],
+                  ['byDate', '날짜별 우승'],
+                  ['overall', '전체 회원 순위'],
                 ] as const
               ).map(([id, label]) => (
                 <Pressable
                   key={id}
                   style={[
                     styles.subTabBtn,
-                    playSub === id && styles.subTabBtnActive,
+                    rankingSub === id && styles.subTabBtnActive,
                   ]}
-                  onPress={() => setPlaySub(id)}
+                  onPress={() => setRankingSub(id)}
                 >
                   <Text
                     style={[
                       styles.subTabText,
                       { fontSize: fs(14) },
-                      playSub === id && styles.subTabTextActive,
+                      rankingSub === id && styles.subTabTextActive,
                     ]}
                   >
                     {label}
@@ -412,102 +501,12 @@ function ParkGolfOneMobileApp() {
               ))}
             </View>
 
-            {playSub === 'score' && (
-              <View style={styles.card}>
-                <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
-                  {formatDateKorean(activeScorecard.date)} ·{' '}
-                  {activeScorecard.status}
-                </Text>
-                <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                  {activeScorecard.title} (Par {parTotal})
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={{ marginVertical: 10 }}
-                >
-                  {activeScorecard.pars.map((par, idx) => {
-                    const active = idx === selectedHole;
-                    return (
-                      <Pressable
-                        key={idx}
-                        onPress={() => setSelectedHole(idx)}
-                        style={[
-                          styles.holeChip,
-                          active && styles.holeChipActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.holeChipTitle,
-                            { fontSize: fs(14) },
-                            active && styles.holeChipTextActive,
-                          ]}
-                        >
-                          {idx + 1}홀
-                        </Text>
-                        <Text
-                          style={[
-                            styles.holeChipSub,
-                            active && styles.holeChipTextActive,
-                          ]}
-                        >
-                          P{par}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-
-                <Text style={[styles.mutedText, { fontSize: fs(14) }]}>
-                  {selectedHole + 1}번 홀 · 기준 Par {currentPar}
-                </Text>
-
-                {activeScorecard.players.map((p, idx) => {
-                  const score = p.scores[selectedHole];
-                  const badge = getHoleScoreBadge(score, currentPar);
-                  const total = getPlayerTotal(p);
-                  return (
-                    <View key={p.memberId} style={styles.scoreRow}>
-                      <View>
-                        <Text style={[styles.rowTitle, { fontSize: fs(16) }]}>
-                          {p.name} · {badge.shortLabel}
-                        </Text>
-                        <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
-                          누적 {total}타 ({formatRelativeToPar(total - parTotal)}
-                          )
-                        </Text>
-                      </View>
-                      <View style={styles.stepper}>
-                        <Pressable
-                          style={styles.stepBtnMinus}
-                          onPress={() => adjustScore(idx, -1)}
-                        >
-                          <Text style={styles.stepBtnMinusText}>−</Text>
-                        </Pressable>
-                        <Text style={[styles.scoreNum, { fontSize: fs(22) }]}>
-                          {score}
-                        </Text>
-                        <Pressable
-                          style={styles.stepBtnPlus}
-                          onPress={() => adjustScore(idx, 1)}
-                        >
-                          <Text style={styles.stepBtnPlusText}>+</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
-
-            {playSub === 'history' && (
+            {rankingSub === 'byDate' ? (
               <View style={styles.sectionGap}>
                 {dateGroups.map((group) => (
                   <View key={group.date} style={styles.card}>
                     <Text style={[styles.cardTitle, { fontSize: fs(16) }]}>
-                      📅 {formatDateKorean(group.date)} ({group.rounds.length}
-                      게임)
+                      📅 {formatDateKorean(group.date)}
                     </Text>
                     {group.rounds.map((sc) => {
                       const standings = getRoundStandings(sc);
@@ -517,16 +516,29 @@ function ParkGolfOneMobileApp() {
                           <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
                             [{sc.status}] {sc.title}
                           </Text>
-                          <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
-                            {sc.courseName}
-                          </Text>
                           {winner && (
                             <Text
                               style={[styles.accentValue, { fontSize: fs(14) }]}
                             >
-                              🥇 1위 {winner.name} ({winner.total}타)
+                              🥇 우승: {winner.name} ({winner.total}타,{' '}
+                              {formatRelativeToPar(winner.relative)})
                             </Text>
                           )}
+                          {standings.map((s, idx) => (
+                            <Text
+                              key={s.memberId}
+                              style={[styles.bodyText, { fontSize: fs(14) }]}
+                            >
+                              {idx === 0
+                                ? '🥇'
+                                : idx === 1
+                                  ? '🥈'
+                                  : idx === 2
+                                    ? '🥉'
+                                    : `${idx + 1}.`}{' '}
+                              {s.name} · {s.total}타
+                            </Text>
+                          ))}
                           <Pressable
                             style={styles.bigBtnSoft}
                             onPress={() => {
@@ -535,7 +547,7 @@ function ParkGolfOneMobileApp() {
                                 activeScorecardId: sc.id,
                               }));
                               setSelectedHole(0);
-                              setPlaySub('score');
+                              setTab('play');
                             }}
                           >
                             <Text
@@ -553,30 +565,33 @@ function ParkGolfOneMobileApp() {
                   </View>
                 ))}
               </View>
+            ) : (
+              <View style={styles.card}>
+                <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
+                  🏆 전체 회원 순위
+                </Text>
+                {[...state.members]
+                  .filter((m) => m.status === '활동')
+                  .sort((a, b) => a.avgScore - b.avgScore)
+                  .map((m, i) => (
+                    <View key={m.id} style={styles.listRow}>
+                      <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
+                        {i === 0
+                          ? '🥇'
+                          : i === 1
+                            ? '🥈'
+                            : i === 2
+                              ? '🥉'
+                              : `${i + 1}위`}{' '}
+                        {m.name} ({m.nickname})
+                      </Text>
+                      <Text style={[styles.accentValue, { fontSize: fs(16) }]}>
+                        {m.avgScore}타
+                      </Text>
+                    </View>
+                  ))}
+              </View>
             )}
-
-          </View>
-        )}
-
-        {tab === 'ranking' && (
-          <View style={styles.card}>
-            <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-              🏆 전체 회원 랭킹
-            </Text>
-            {[...state.members]
-              .filter((m) => m.status === '활동')
-              .sort((a, b) => a.avgScore - b.avgScore)
-              .map((m, i) => (
-                <View key={m.id} style={styles.listRow}>
-                  <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
-                    {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}위`}{' '}
-                    {m.name} ({m.nickname})
-                  </Text>
-                  <Text style={[styles.accentValue, { fontSize: fs(16) }]}>
-                    {m.avgScore}타
-                  </Text>
-                </View>
-              ))}
           </View>
         )}
 
