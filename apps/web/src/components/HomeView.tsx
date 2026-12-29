@@ -3,9 +3,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   CalendarCheck,
+  CalendarDays,
   ChevronRight,
   Flag,
   Flame,
+  Handshake,
   Heart,
   KeyRound,
   MapPin,
@@ -14,6 +16,7 @@ import {
   Plus,
   Search,
   Share2,
+  ShoppingBag,
   Trophy,
   Users,
   Wallet,
@@ -24,7 +27,9 @@ import {
   calculateFinancialSummary,
   findClubByInviteCode,
   formatDateKorean,
+  formatRelativeToPar,
   formatWon,
+  getRoundStandings,
   type ClubInfo,
 } from '@parkgolf-one/shared';
 import {
@@ -54,6 +59,7 @@ export function HomeView({
     clearActiveClub,
     toggleAttendance,
     updateAnnouncement,
+    selectScorecard,
     copyText,
   } = useAppStore();
 
@@ -88,7 +94,7 @@ export function HomeView({
     [rawState.clubs, rawState.myClubIds]
   );
 
-  // 우리동네 인기 동호회 (선택 지역 기준 인기순)
+  // 허브 화면용: 우리동네 / 전국 인기 동호회
   const localPopularClubs = useMemo(() => {
     const matched = rawState.clubs.filter(
       (c) =>
@@ -99,7 +105,6 @@ export function HomeView({
     return [...list].sort((a, b) => b.likes - a.likes).slice(0, 4);
   }, [rawState.clubs, rawState.userRegion]);
 
-  // 전국 인기 동호회 TOP
   const nationalPopularClubs = useMemo(
     () =>
       [...rawState.clubs]
@@ -108,28 +113,43 @@ export function HomeView({
     [rawState.clubs]
   );
 
+  // 우리 동호회 전용 데이터
   const summary = calculateFinancialSummary(
     state.club,
     state.members,
     state.ledger,
     state.orders
   );
+  const activeMembersCount = state.members.filter(
+    (m) => m.status === '활동'
+  ).length;
+  const pendingMembersCount = state.members.filter(
+    (m) => m.status === '가입대기'
+  ).length;
+  const pendingOrdersCount = state.orders.filter(
+    (o) => o.status === '주문접수'
+  ).length;
   const nextRound = state.reservations.find((r) => r.status === '모집중');
+  const nextMatch = state.matches.find(
+    (m) => m.status === '확정' || m.status === '모집중' || m.status === '수락대기'
+  );
+  const recentRounds = useMemo(
+    () =>
+      [...state.scorecards]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 3),
+    [state.scorecards]
+  );
   const myId = state.members[0]?.id ?? 'm1';
   const isAttendingNext = nextRound?.attendeeIds.includes(myId) ?? false;
 
   const renderClubCard = (club: ClubInfo, rank?: number) => {
     const isJoined = rawState.myClubIds.includes(club.id);
-    const isActive = club.id === rawState.activeClubId;
 
     return (
       <div
         key={club.id}
-        className={`flex flex-col justify-between rounded-2xl border-2 p-4 transition ${
-          isActive
-            ? 'border-[#1B5E3A] bg-[#F2F8F4]'
-            : 'border-[#D6DDD4] bg-white hover:border-[#9EB5A5]'
-        }`}
+        className="flex flex-col justify-between rounded-2xl border-2 border-[#D6DDD4] bg-white p-4 transition hover:border-[#9EB5A5]"
       >
         <div>
           <div className="flex items-start justify-between gap-2">
@@ -143,9 +163,7 @@ export function HomeView({
                 <h3 className="truncate text-[1.03rem] font-extrabold text-[#14211A]">
                   {club.name}
                 </h3>
-                {club.badge && (
-                  <Badge tone={isActive ? 'green' : 'gold'}>{club.badge}</Badge>
-                )}
+                {club.badge && <Badge tone="gold">{club.badge}</Badge>}
               </div>
               <p className="mt-1 flex items-center gap-1 text-[0.84rem] text-[#4A5B52]">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[#1B5E3A]" />
@@ -184,16 +202,23 @@ export function HomeView({
           {isJoined ? (
             <BigButton
               className="flex-1"
-              variant={isActive ? 'secondary' : 'primary'}
+              variant="secondary"
               onClick={() => {
                 switchClub(club.id);
+                onNavigate('home');
               }}
             >
-              {isActive ? '현재 관리 중 ✓' : '이 동호회 열기'}
+              이 동호회 열기
             </BigButton>
           ) : (
-            <BigButton className="flex-1" onClick={() => joinClub(club.id)}>
-              가입하고 관리하기
+            <BigButton
+              className="flex-1"
+              onClick={() => {
+                joinClub(club.id);
+                onNavigate('home');
+              }}
+            >
+              가입하고 시작하기
             </BigButton>
           )}
         </div>
@@ -204,8 +229,8 @@ export function HomeView({
   return (
     <div className="space-y-5">
       {mode === 'hub' ? (
+        /* ───────── 로그인 후 · 동호회 선택 전 플랫폼 허브 ───────── */
         <>
-          {/* 로그인 후 동호회 미선택 허브 배너 */}
           <section className="rounded-3xl bg-gradient-to-br from-[#1B5E3A] to-[#124229] p-5 text-white shadow-md sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -250,7 +275,6 @@ export function HomeView({
             </div>
 
             {myClubs.length === 0 ? (
-              /* 신규 가입자용 자연스러운 3단계 시작 카드 */
               <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
                 <button
                   type="button"
@@ -329,10 +353,63 @@ export function HomeView({
               </div>
             )}
           </section>
+
+          {/* 우리동네 인기 동호회 */}
+          <div id="local-clubs-section" className="scroll-mt-24">
+            <Card>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div>
+                  <h2 className="flex items-center gap-2 text-[1.15rem] font-extrabold text-[#14211A]">
+                    <MapPin className="h-5 w-5 text-[#1B5E3A]" />
+                    우리동네 인기 동호회
+                  </h2>
+                  <p className="mt-0.5 text-[0.86rem] text-[#4A5B52]">
+                    지역을 선택하면 가까운 인기 동호회를 바로 볼 수 있어요.
+                  </p>
+                </div>
+                <select
+                  aria-label="우리동네 지역 선택"
+                  value={rawState.userRegion}
+                  onChange={(e) => setUserRegion(e.target.value)}
+                  className="min-h-[2.7rem] cursor-pointer rounded-xl border-2 border-[#C8D2C5] bg-[#F6F7F2] px-3 text-[0.9rem] font-extrabold text-[#14211A]"
+                >
+                  {REGION_OPTIONS.map((region) => (
+                    <option key={region} value={region}>
+                      {region}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                {localPopularClubs.map((club) => renderClubCard(club))}
+              </div>
+            </Card>
+          </div>
+
+          {/* 전국 인기 동호회 TOP */}
+          <Card>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-[1.15rem] font-extrabold text-[#14211A]">
+                  <Flame className="h-5 w-5 text-[#D96B27]" />
+                  전국 인기 동호회
+                </h2>
+                <p className="mt-0.5 text-[0.86rem] text-[#4A5B52]">
+                  전국에서 활발하게 운영 중인 추천 동호회입니다.
+                </p>
+              </div>
+              <Badge tone="orange">전체 {rawState.clubs.length}개 동호회</Badge>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {nationalPopularClubs.map((club, idx) =>
+                renderClubCard(club, idx + 1)
+              )}
+            </div>
+          </Card>
         </>
       ) : (
+        /* ───────── 우리 동호회 전용 홈 (우리 동호회 소식 중심!) ───────── */
         <>
-          {/* 동호회 선택됨 배너 */}
           <section className="rounded-3xl bg-gradient-to-br from-[#1B5E3A] to-[#124229] p-5 text-white shadow-md sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
@@ -343,7 +420,7 @@ export function HomeView({
                   {state.club.name}
                 </h1>
                 <p className="mt-1 text-[0.92rem] text-[#E6F2EB]">
-                  {rawState.currentUser?.name}님, 오늘도 건강하고 즐거운 라운딩 되세요!
+                  {state.club.intro}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -364,7 +441,78 @@ export function HomeView({
                 </button>
               </div>
             </div>
+
+            {/* 우리 동호회 핵심 지표 4칸 */}
+            <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => onNavigate('manage', 'members')}
+                className="cursor-pointer rounded-2xl bg-white/12 p-3 text-left transition hover:bg-white/20"
+              >
+                <p className="text-[0.76rem] text-[#CFE6D8]">활동 회원</p>
+                <p className="tabular-nums mt-0.5 text-[1.2rem] font-extrabold">
+                  {activeMembersCount}명
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('ranking')}
+                className="cursor-pointer rounded-2xl bg-white/12 p-3 text-left transition hover:bg-white/20"
+              >
+                <p className="text-[0.76rem] text-[#CFE6D8]">누적 라운드</p>
+                <p className="tabular-nums mt-0.5 text-[1.2rem] font-extrabold">
+                  {state.scorecards.length}게임
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('manage', 'settlement')}
+                className="cursor-pointer rounded-2xl bg-white/12 p-3 text-left transition hover:bg-white/20"
+              >
+                <p className="text-[0.76rem] text-[#CFE6D8]">회비 잔액</p>
+                <p className="tabular-nums mt-0.5 text-[1.15rem] font-extrabold">
+                  {Math.round(summary.balance / 10000)}만원
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('manage', 'store')}
+                className="cursor-pointer rounded-2xl bg-white/12 p-3 text-left transition hover:bg-white/20"
+              >
+                <p className="text-[0.76rem] text-[#CFE6D8]">접수 주문</p>
+                <p className="tabular-nums mt-0.5 text-[1.2rem] font-extrabold">
+                  {pendingOrdersCount}건
+                </p>
+              </button>
+            </div>
           </section>
+
+          {/* 우리 동호회 공지사항 */}
+          <Card className="border-[#E8CFA2] bg-[#FFFDF5]">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-[#B34F15]">
+                <Megaphone className="h-5 w-5 shrink-0" />
+                <h2 className="text-[1.06rem] font-extrabold">
+                  우리 동호회 공지
+                </h2>
+                <Badge tone="orange">{state.club.announcementDate}</Badge>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setNoticeDraft(state.club.announcement);
+                  setEditingNotice(true);
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[0.82rem] font-bold text-[#4A5B52] hover:bg-[#F5EEDB]"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                수정
+              </button>
+            </div>
+            <p className="mt-2 text-[0.98rem] font-medium leading-relaxed text-[#243129]">
+              {state.club.announcement}
+            </p>
+          </Card>
 
           {/* 빠른 실행 4버튼 */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -421,142 +569,238 @@ export function HomeView({
               );
             })}
           </div>
-        </>
-      )}
 
-      {/* 우리동네 인기 동호회 */}
-      <div id="local-clubs-section" className="scroll-mt-24">
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div>
-            <h2 className="flex items-center gap-2 text-[1.15rem] font-extrabold text-[#14211A]">
-              <MapPin className="h-5 w-5 text-[#1B5E3A]" />
-              우리동네 인기 동호회
-            </h2>
-            <p className="mt-0.5 text-[0.86rem] text-[#4A5B52]">
-              지역을 선택하면 가까운 인기 동호회를 바로 볼 수 있어요.
-            </p>
-          </div>
-          <select
-            aria-label="우리동네 지역 선택"
-            value={rawState.userRegion}
-            onChange={(e) => setUserRegion(e.target.value)}
-            className="min-h-[2.7rem] cursor-pointer rounded-xl border-2 border-[#C8D2C5] bg-[#F6F7F2] px-3 text-[0.9rem] font-extrabold text-[#14211A]"
-          >
-            {REGION_OPTIONS.map((region) => (
-              <option key={region} value={region}>
-                {region}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-          {localPopularClubs.map((club) => renderClubCard(club))}
-        </div>
-      </Card>
-      </div>
-
-      {/* 전국 인기 동호회 TOP */}
-      <Card>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="flex items-center gap-2 text-[1.15rem] font-extrabold text-[#14211A]">
-              <Flame className="h-5 w-5 text-[#D96B27]" />
-              전국 인기 동호회
-            </h2>
-            <p className="mt-0.5 text-[0.86rem] text-[#4A5B52]">
-              전국에서 활발하게 운영 중인 추천 동호회입니다.
-            </p>
-          </div>
-          <Badge tone="orange">전체 {rawState.clubs.length}개 동호회</Badge>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {nationalPopularClubs.map((club, idx) =>
-            renderClubCard(club, idx + 1)
+          {/* 다가오는 우리 동호회 라운딩 */}
+          {nextRound && (
+            <Card>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Badge tone="green">다가오는 라운딩</Badge>
+                  <h2 className="text-[1.08rem] font-extrabold">
+                    {nextRound.title}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('manage', 'reservations')}
+                  className="inline-flex cursor-pointer items-center text-[0.85rem] font-bold text-[#1B5E3A]"
+                >
+                  전체보기 <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-3 rounded-xl bg-[#F6F7F2] p-3.5 text-[0.95rem] text-[#243129]">
+                <p className="font-bold">
+                  {formatDateKorean(nextRound.date)} · {nextRound.time}
+                </p>
+                <p className="mt-1 text-[#4A5B52]">{nextRound.courseName}</p>
+                <p className="tabular-nums mt-1 text-[#4A5B52]">
+                  참가비 {formatWon(nextRound.feePerPerson)} · 현재{' '}
+                  <strong className="text-[#1B5E3A]">
+                    {nextRound.attendeeIds.length} / {nextRound.capacity}명
+                  </strong>{' '}
+                  신청
+                </p>
+                {nextRound.note && (
+                  <p className="mt-1 text-[0.86rem] text-[#687A70]">
+                    안내: {nextRound.note}
+                  </p>
+                )}
+              </div>
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                <BigButton
+                  className="flex-1"
+                  variant={isAttendingNext ? 'secondary' : 'primary'}
+                  onClick={() => toggleAttendance(nextRound.id, myId)}
+                >
+                  {isAttendingNext
+                    ? '참석 완료 (누르면 취소)'
+                    : '버튼 한 번으로 참석하기'}
+                </BigButton>
+                <BigButton
+                  variant="outline"
+                  onClick={() =>
+                    copyText(buildInviteMessage(state.club), '카톡 초대 안내문')
+                  }
+                >
+                  <Share2 className="h-4 w-4" />
+                  카톡 공유
+                </BigButton>
+              </div>
+            </Card>
           )}
-        </div>
-      </Card>
 
-      {/* 현재 선택된 동호회 공지 & 일정 요약 (동호회를 선택한 경우에만 표시) */}
-      {mode === 'club' && (
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Card className="border-[#E8CFA2] bg-[#FFFDF5]">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 text-[#B34F15]">
-              <Megaphone className="h-5 w-5 shrink-0" />
-              <h2 className="text-[1.02rem] font-extrabold">
-                {state.club.name} 공지
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setNoticeDraft(state.club.announcement);
-                setEditingNotice(true);
-              }}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[0.82rem] font-bold text-[#4A5B52] hover:bg-[#F5EEDB]"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              수정
-            </button>
-          </div>
-          <p className="mt-2 text-[0.94rem] font-medium leading-relaxed text-[#243129]">
-            {state.club.announcement}
-          </p>
-          <div className="mt-3 flex items-center justify-between border-t border-[#EFE3C8] pt-3 text-[0.88rem] font-bold text-[#4A5B52]">
-            <span className="flex items-center gap-1.5">
-              <Users className="h-4 w-4 text-[#1B5E3A]" />
-              활동 회원 {state.members.filter((m) => m.status === '활동').length}명
-            </span>
-            <span className="tabular-nums text-[#1B5E3A]">
-              잔액 {formatWon(summary.balance)}
-            </span>
-          </div>
-        </Card>
-
-        {nextRound && (
+          {/* 우리 동호회 최근 라운딩 소식 */}
           <Card>
-            <div className="flex items-center justify-between gap-2">
-              <Badge tone="green">다음 라운딩</Badge>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Trophy className="h-5 w-5 text-[#B8860B]" />
+                <h2 className="text-[1.1rem] font-extrabold">
+                  우리 동호회 최근 라운딩 소식
+                </h2>
+              </div>
               <button
                 type="button"
-                onClick={() => onNavigate('manage', 'reservations')}
+                onClick={() => onNavigate('ranking')}
                 className="inline-flex cursor-pointer items-center text-[0.85rem] font-bold text-[#1B5E3A]"
               >
-                전체보기 <ChevronRight className="h-4 w-4" />
+                날짜별 우승 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
-            <h3 className="mt-2 text-[1.06rem] font-extrabold">
-              {nextRound.title}
-            </h3>
-            <p className="mt-1 text-[0.88rem] text-[#4A5B52]">
-              {formatDateKorean(nextRound.date)} · {nextRound.time} ·{' '}
-              {nextRound.courseName}
-            </p>
-            <p className="tabular-nums mt-1 text-[0.88rem] text-[#4A5B52]">
-              신청 {nextRound.attendeeIds.length}/{nextRound.capacity}명 ·{' '}
-              {formatWon(nextRound.feePerPerson)}
-            </p>
-            <div className="mt-3 flex gap-2">
-              <BigButton
-                className="flex-1"
-                variant={isAttendingNext ? 'secondary' : 'primary'}
-                onClick={() => toggleAttendance(nextRound.id, myId)}
-              >
-                {isAttendingNext ? '참석 완료 (취소)' : '참석하기'}
-              </BigButton>
-              <BigButton
-                variant="outline"
-                onClick={() =>
-                  copyText(buildInviteMessage(state.club), '카톡 초대 안내문')
-                }
-              >
-                <Share2 className="h-4 w-4" />
-              </BigButton>
+            <div className="space-y-2.5">
+              {recentRounds.map((sc) => {
+                const standings = getRoundStandings(sc);
+                const winner = standings[0];
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => {
+                      selectScorecard(sc.id);
+                      onNavigate('play');
+                    }}
+                    className="flex w-full cursor-pointer flex-col justify-between gap-2 rounded-2xl border border-[#E2E7DF] bg-[#FAFBF8] p-3.5 text-left transition hover:border-[#1B5E3A] sm:flex-row sm:items-center"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="flex items-center gap-1 text-[0.82rem] font-bold text-[#1B5E3A]">
+                          <CalendarDays className="h-3.5 w-3.5" />
+                          {formatDateKorean(sc.date)}
+                        </span>
+                        <Badge
+                          tone={sc.status === '완료' ? 'green' : 'orange'}
+                        >
+                          {sc.status}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-[1rem] font-extrabold text-[#14211A]">
+                        {sc.title}
+                      </p>
+                      <p className="text-[0.84rem] text-[#4A5B52]">
+                        {sc.courseName} · 참가 {sc.players.length}명
+                      </p>
+                    </div>
+                    {winner && (
+                      <div className="shrink-0 rounded-xl bg-[#FAF3DC] px-3 py-2 text-left sm:text-right">
+                        <p className="text-[0.76rem] font-bold text-[#8A6500]">
+                          🥇 우승
+                        </p>
+                        <p className="tabular-nums text-[0.94rem] font-extrabold text-[#8A6500]">
+                          {winner.name} ({winner.total}타,{' '}
+                          {formatRelativeToPar(winner.relative)})
+                        </p>
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </Card>
-        )}
-      </div>
+
+          {/* 우리 동호회 운영 알림 & 교류전 */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Card>
+              <div className="flex items-center justify-between">
+                <h2 className="text-[1.05rem] font-extrabold">
+                  우리 동호회 운영 알림
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('manage', 'settlement')}
+                  className="inline-flex cursor-pointer items-center text-[0.85rem] font-bold text-[#1B5E3A]"
+                >
+                  관리 가기 <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-3 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('manage', 'settlement')}
+                  className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[#F6F7F2] px-3.5 py-3 text-left text-[0.9rem] font-bold"
+                >
+                  <span className="flex items-center gap-2">
+                    <Wallet className="h-4 w-4 text-[#1B5E3A]" />
+                    회비 납부 {summary.paidMemberCount}명 / 미납{' '}
+                    <span className="text-[#B42318]">
+                      {summary.unpaidMembers.length}명
+                    </span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-[#4A5B52]" />
+                </button>
+                {pendingMembersCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('manage', 'members')}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[#E8F1FD] px-3.5 py-3 text-left text-[0.9rem] font-bold text-[#174EA6]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Users className="h-4 w-4" />
+                      가입 승인 대기 {pendingMembersCount}명
+                    </span>
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('manage', 'store')}
+                  className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-[#FDEEE4] px-3.5 py-3 text-left text-[0.9rem] font-bold text-[#B34F15]"
+                >
+                  <span className="flex items-center gap-2">
+                    <ShoppingBag className="h-4 w-4" />
+                    스토어 접수 주문 {pendingOrdersCount}건
+                  </span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </Card>
+
+            <Card>
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-[1.05rem] font-extrabold">
+                  <Handshake className="h-5 w-5 text-[#1B5E3A]" />
+                  우리 동호회 교류전 소식
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('matches')}
+                  className="inline-flex cursor-pointer items-center text-[0.85rem] font-bold text-[#1B5E3A]"
+                >
+                  전체보기 <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+              {nextMatch ? (
+                <div className="mt-3 rounded-2xl bg-[#F6F7F2] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-[#14211A]">
+                      {nextMatch.title}
+                    </span>
+                    <Badge
+                      tone={nextMatch.status === '확정' ? 'green' : 'orange'}
+                    >
+                      {nextMatch.status}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-[0.86rem] text-[#4A5B52]">
+                    {formatDateKorean(nextMatch.date)} · {nextMatch.time}
+                  </p>
+                  <p className="text-[0.86rem] text-[#4A5B52]">
+                    상대: {nextMatch.opponentClubName} ({nextMatch.format})
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-3 rounded-2xl bg-[#F6F7F2] p-4 text-[0.9rem] text-[#4A5B52]">
+                  예정된 교류전이 없습니다. 교류전 메뉴에서 신청해보세요!
+                </p>
+              )}
+              <BigButton
+                variant="secondary"
+                className="mt-3 w-full"
+                onClick={() => onNavigate('matches')}
+              >
+                교류전 일정 보기
+              </BigButton>
+            </Card>
+          </div>
+        </>
       )}
 
       {/* 초대 코드로 동호회 참여 모달 */}
@@ -642,6 +886,7 @@ export function HomeView({
             setClubIntro('');
             setClubBank('');
             setOpenCreateClub(false);
+            onNavigate('home');
           }}
         >
           <div>
