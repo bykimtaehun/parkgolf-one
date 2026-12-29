@@ -28,9 +28,10 @@ import {
   type RoundScorecard,
   type StoreCategory,
   type StoreProduct,
+  type UserProfile,
 } from '@parkgolf-one/shared';
 
-const STORAGE_KEY = 'parkgolf_one_state_v2';
+const STORAGE_KEY = 'parkgolf_one_state_v3';
 
 export type MainTab = 'home' | 'play' | 'ranking' | 'matches' | 'manage';
 export type ManageSubTab = 'members' | 'reservations' | 'settlement' | 'store';
@@ -55,6 +56,14 @@ interface AppContextValue {
   copyText: (text: string, label?: string) => Promise<void>;
   setFontScale: (mode: FontScaleMode) => void;
   setUserRegion: (region: string) => void;
+  login: (input: {
+    name: string;
+    phone: string;
+    region: string;
+    provider: UserProfile['provider'];
+  }) => void;
+  logout: () => void;
+  clearActiveClub: () => void;
   switchClub: (clubId: string) => void;
   joinClub: (clubId: string) => void;
   toggleLikeClub: (clubId: string) => void;
@@ -137,11 +146,14 @@ function getTodayIso(): string {
 }
 
 function getActiveWorkspaceFromState(raw: AppState): ClubWorkspace {
-  return (
-    raw.clubWorkspaces[raw.activeClubId] ??
-    raw.clubWorkspaces[raw.clubs[0]?.id] ??
-    initialAppState.clubWorkspaces[initialAppState.activeClubId]
-  );
+  if (raw.activeClubId && raw.clubWorkspaces[raw.activeClubId]) {
+    return raw.clubWorkspaces[raw.activeClubId];
+  }
+  const fallbackId = raw.clubs[0]?.id;
+  if (fallbackId && raw.clubWorkspaces[fallbackId]) {
+    return raw.clubWorkspaces[fallbackId];
+  }
+  return Object.values(raw.clubWorkspaces)[0];
 }
 
 function generateInviteCode(name: string): string {
@@ -172,11 +184,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setRawState({
             ...initialAppState,
             ...parsed,
+            currentUser: parsed.currentUser ?? null,
             activeClubId:
               parsed.activeClubId &&
               parsed.clubs.some((c) => c.id === parsed.activeClubId)
                 ? parsed.activeClubId
-                : parsed.clubs[0].id,
+                : null,
             myClubIds: Array.isArray(parsed.myClubIds)
               ? parsed.myClubIds
               : initialAppState.myClubIds,
@@ -227,21 +240,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return (
       activeWorkspace.scorecards.find(
         (sc) => sc.id === activeWorkspace.activeScorecardId
-      ) ??
-      activeWorkspace.scorecards[0] ??
-      initialAppState.clubWorkspaces[initialAppState.activeClubId].scorecards[0]
+      ) ?? activeWorkspace.scorecards[0]
     );
   }, [activeWorkspace.activeScorecardId, activeWorkspace.scorecards]);
 
   const updateActiveWorkspace = useCallback(
     (updater: (ws: ClubWorkspace) => ClubWorkspace) => {
       setRawState((prev) => {
+        const targetId = prev.activeClubId;
+        if (!targetId) return prev;
         const cur = getActiveWorkspaceFromState(prev);
         return {
           ...prev,
           clubWorkspaces: {
             ...prev.clubWorkspaces,
-            [prev.activeClubId]: updater(cur),
+            [targetId]: updater(cur),
           },
         };
       });
@@ -293,6 +306,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setUserRegion = useCallback((region: string) => {
     setRawState((prev) => ({ ...prev, userRegion: region }));
+  }, []);
+
+  const login = useCallback(
+    (input: {
+      name: string;
+      phone: string;
+      region: string;
+      provider: UserProfile['provider'];
+    }) => {
+      const user: UserProfile = {
+        id: makeId('u'),
+        name: input.name.trim() || '김성호',
+        phone: input.phone.trim() || '010-2345-6789',
+        region: input.region || rawState.userRegion,
+        provider: input.provider,
+      };
+      setRawState((prev) => ({
+        ...prev,
+        currentUser: user,
+        userRegion: user.region,
+        activeClubId: null,
+      }));
+      showToast(`${user.name}님, 반갑습니다! 동호회를 선택하거나 개설해보세요.`);
+    },
+    [rawState.userRegion, showToast]
+  );
+
+  const logout = useCallback(() => {
+    setRawState((prev) => ({
+      ...prev,
+      currentUser: null,
+      activeClubId: null,
+    }));
+    showToast('로그아웃되었습니다.');
+  }, [showToast]);
+
+  const clearActiveClub = useCallback(() => {
+    setRawState((prev) => ({ ...prev, activeClubId: null }));
   }, []);
 
   const switchClub = useCallback(
@@ -857,6 +908,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         copyText,
         setFontScale,
         setUserRegion,
+        login,
+        logout,
+        clearActiveClub,
         switchClub,
         joinClub,
         toggleLikeClub,

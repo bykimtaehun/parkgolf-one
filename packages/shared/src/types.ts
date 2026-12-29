@@ -181,11 +181,20 @@ export interface InterclubMatch {
   resultText?: string;
 }
 
+export interface UserProfile {
+  id: string;
+  name: string;
+  phone: string;
+  region: string;
+  provider: 'kakao' | 'phone';
+}
+
 export interface AppState {
+  currentUser: UserProfile | null;
   userRegion: string;
   clubs: ClubInfo[];
   myClubIds: string[];
-  activeClubId: string;
+  activeClubId: string | null;
   clubWorkspaces: Record<string, ClubWorkspace>;
   partnerClubs: PartnerClub[];
   fontScale: FontScaleMode;

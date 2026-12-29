@@ -2,17 +2,21 @@
 
 import React, { useState } from 'react';
 import {
+  ChevronLeft,
   ClipboardList,
   Copy,
   Flag,
   Handshake,
   Home,
+  LogIn,
+  LogOut,
   RotateCcw,
   Share2,
   Smartphone,
   Trophy,
 } from 'lucide-react';
 import {
+  REGION_OPTIONS,
   buildInviteMessage,
   fontScaleLabels,
   type FontScaleMode,
@@ -22,12 +26,13 @@ import {
   type MainTab,
   type ManageSubTab,
 } from './AppStore';
+import { PublicHomeView } from './PublicHomeView';
 import { HomeView } from './HomeView';
 import { PlayView } from './PlayView';
 import { RankingView } from './RankingView';
 import { MatchesView } from './MatchesView';
 import { ManageView } from './ManageView';
-import { BigButton, Modal } from './ui';
+import { BigButton, FieldLabel, Modal, inputClassName } from './ui';
 
 const NAV_ITEMS: Array<{
   id: MainTab;
@@ -36,19 +41,19 @@ const NAV_ITEMS: Array<{
   desc: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'home', label: '홈', shortLabel: '홈', desc: '오늘의 소식', icon: Home },
+  { id: 'home', label: '홈', shortLabel: '홈', desc: '동호회 소식', icon: Home },
   {
     id: 'play',
     label: '라운딩',
     shortLabel: '라운딩',
-    desc: '날짜별 점수·게임',
+    desc: '점수판·새 게임',
     icon: Flag,
   },
   {
     id: 'ranking',
     label: '랭킹',
     shortLabel: '랭킹',
-    desc: '순위·우승 기록',
+    desc: '날짜별 우승·순위',
     icon: Trophy,
   },
   {
@@ -68,14 +73,47 @@ const NAV_ITEMS: Array<{
 ];
 
 export function ParkGolfOneShell() {
-  const { state, toast, setFontScale, copyText, resetDemoData } = useAppStore();
+  const {
+    rawState,
+    state,
+    toast,
+    setFontScale,
+    login,
+    logout,
+    clearActiveClub,
+    copyText,
+    resetDemoData,
+  } = useAppStore();
+
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [manageSubTab, setManageSubTab] = useState<ManageSubTab>('members');
   const [inviteOpen, setInviteOpen] = useState(false);
 
+  // 로그인 모달 상태
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginHint, setLoginHint] = useState<string | null>(null);
+  const [loginName, setLoginName] = useState('김성호');
+  const [loginPhone, setLoginPhone] = useState('010-2345-6789');
+  const [loginRegion, setLoginRegion] = useState<string>(rawState.userRegion);
+
+  const isLoggedIn = rawState.currentUser !== null;
+  const hasSelectedClub = isLoggedIn && rawState.activeClubId !== null;
+
+  const openLoginModal = (hint?: string) => {
+    setLoginHint(hint ?? null);
+    setLoginRegion(rawState.userRegion);
+    setLoginOpen(true);
+  };
+
   const handleNavigate = (tab: MainTab, sub?: ManageSubTab) => {
     setActiveTab(tab);
     if (sub) setManageSubTab(sub);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBackToHub = () => {
+    clearActiveClub();
+    setActiveTab('home');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -89,40 +127,59 @@ export function ParkGolfOneShell() {
       {/* 상단 고정 헤더 */}
       <header className="sticky top-0 z-30 border-b border-[#D6DDD4] bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
-          <button
-            type="button"
-            onClick={() => handleNavigate('home')}
-            className="flex cursor-pointer items-center gap-2.5 text-left"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1B5E3A] text-white shadow-sm">
-              <Flag className="h-5 w-5" />
-            </span>
-            <div className="leading-tight">
-              <span className="block text-[1.08rem] font-extrabold tracking-tight text-[#124229]">
-                PARKGOLF ONE
+          <div className="flex min-w-0 items-center gap-2">
+            {hasSelectedClub && (
+              <button
+                type="button"
+                onClick={handleBackToHub}
+                title="내 동호회 목록으로 이동"
+                className="inline-flex min-h-[2.4rem] shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#D6DDD4] bg-[#F6F7F2] px-2.5 text-[0.8rem] font-extrabold text-[#124229] hover:bg-[#E6F2EB]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">내 동호회</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                hasSelectedClub ? handleNavigate('home') : handleBackToHub()
+              }
+              className="flex min-w-0 cursor-pointer items-center gap-2 text-left"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1B5E3A] text-white shadow-sm">
+                <Flag className="h-5 w-5" />
               </span>
-              <span className="hidden text-[0.75rem] font-semibold text-[#687A70] sm:block">
-                {state.club.name}
-              </span>
-            </div>
-          </button>
+              <div className="min-w-0 leading-tight">
+                <span className="block truncate text-[1.04rem] font-extrabold tracking-tight text-[#124229]">
+                  PARKGOLF ONE
+                </span>
+                <span className="hidden truncate text-[0.74rem] font-semibold text-[#687A70] sm:block">
+                  {hasSelectedClub
+                    ? state.club.name
+                    : isLoggedIn
+                      ? `${rawState.currentUser?.name}님 · 동호회를 선택하세요`
+                      : '우리동네 파크골프 동호회 플랫폼'}
+                </span>
+              </div>
+            </button>
+          </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* 글씨 크기 조절 버튼 */}
             <div
-              className="flex items-center gap-1 rounded-xl border border-[#D6DDD4] bg-[#F6F7F2] p-1"
+              className="flex items-center gap-0.5 rounded-xl border border-[#D6DDD4] bg-[#F6F7F2] p-1 sm:gap-1"
               role="group"
               aria-label="글씨 크기 조절"
             >
               {(['normal', 'large', 'xlarge'] as FontScaleMode[]).map(
                 (mode) => {
-                  const active = state.fontScale === mode;
+                  const active = rawState.fontScale === mode;
                   return (
                     <button
                       key={mode}
                       type="button"
                       onClick={() => setFontScale(mode)}
-                      className={`min-h-[2.15rem] cursor-pointer rounded-lg px-2.5 text-[0.78rem] font-extrabold transition ${
+                      className={`min-h-[2.05rem] cursor-pointer rounded-lg px-2 text-[0.75rem] font-extrabold transition sm:px-2.5 sm:text-[0.78rem] ${
                         active
                           ? 'bg-[#1B5E3A] text-white shadow-xs'
                           : 'text-[#4A5B52] hover:bg-white'
@@ -135,9 +192,36 @@ export function ParkGolfOneShell() {
               )}
             </div>
 
+            {isLoggedIn ? (
+              <button
+                type="button"
+                onClick={() => {
+                  logout();
+                  setActiveTab('home');
+                }}
+                title="로그아웃"
+                className="inline-flex min-h-[2.4rem] cursor-pointer items-center gap-1 rounded-xl border border-[#D6DDD4] bg-white px-2.5 text-[0.8rem] font-bold text-[#4A5B52] hover:bg-[#EFF2EA]"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline">로그아웃</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openLoginModal()}
+                className="inline-flex min-h-[2.4rem] cursor-pointer items-center gap-1.5 rounded-xl bg-[#FEE500] px-3 text-[0.84rem] font-extrabold text-[#191919] shadow-xs hover:bg-[#F5DC00]"
+              >
+                <LogIn className="h-4 w-4" />
+                로그인
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={resetDemoData}
+              onClick={() => {
+                resetDemoData();
+                setActiveTab('home');
+              }}
               title="예시 데이터 초기화"
               className="hidden h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#D6DDD4] bg-white text-[#4A5B52] hover:bg-[#EFF2EA] sm:flex"
             >
@@ -148,10 +232,110 @@ export function ParkGolfOneShell() {
       </header>
 
       {/* 본문 레이아웃 */}
-      <div className="mx-auto flex max-w-6xl gap-6 px-4 pb-28 pt-4 sm:px-6 lg:pb-10 lg:pt-6">
-        {/* PC/태블릿 좌측 사이드바 */}
-        <aside className="hidden w-60 shrink-0 lg:block">
-          <nav className="sticky top-24 space-y-2 rounded-3xl border border-[#D6DDD4] bg-white p-3 shadow-[0_2px_12px_rgba(20,33,26,0.04)]">
+      <div
+        className={`mx-auto flex max-w-6xl gap-6 px-4 pt-4 sm:px-6 lg:pt-6 ${
+          hasSelectedClub ? 'pb-28 lg:pb-10' : 'pb-12'
+        }`}
+      >
+        {/* PC/태블릿 좌측 사이드바 — 동호회를 선택한 뒤에만 표시 */}
+        {hasSelectedClub && (
+          <aside className="hidden w-60 shrink-0 lg:block">
+            <nav className="sticky top-24 space-y-2 rounded-3xl border border-[#D6DDD4] bg-white p-3 shadow-[0_2px_12px_rgba(20,33,26,0.04)]">
+              <button
+                type="button"
+                onClick={handleBackToHub}
+                className="mb-1 flex w-full cursor-pointer items-center gap-1.5 rounded-xl bg-[#F6F7F2] px-3 py-2 text-[0.82rem] font-bold text-[#4A5B52] hover:bg-[#E6F2EB] hover:text-[#124229]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                다른 동호회 선택하기
+              </button>
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigate(item.id)}
+                    className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-3.5 text-left transition ${
+                      active
+                        ? 'bg-[#1B5E3A] text-white shadow-sm'
+                        : 'text-[#243129] hover:bg-[#EFF2EA]'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5 shrink-0" />
+                    <div>
+                      <p className="text-[1rem] font-extrabold leading-tight">
+                        {item.label}
+                      </p>
+                      <p
+                        className={`text-[0.76rem] font-medium ${
+                          active ? 'text-[#CFE6D8]' : 'text-[#687A70]'
+                        }`}
+                      >
+                        {item.desc}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+
+              <div className="mt-3 border-t border-[#E2E7DF] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setInviteOpen(true)}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#FEE500] px-3 py-3 text-[0.92rem] font-extrabold text-[#191919] transition hover:bg-[#F5DC00]"
+                >
+                  <Share2 className="h-4 w-4" />
+                  카톡 링크 초대
+                </button>
+              </div>
+            </nav>
+          </aside>
+        )}
+
+        {/* 메인 콘텐츠 */}
+        <main className="min-w-0 flex-1">
+          {!isLoggedIn ? (
+            <PublicHomeView onRequestLogin={openLoginModal} />
+          ) : !hasSelectedClub ? (
+            <HomeView
+              mode="hub"
+              onNavigate={handleNavigate}
+              onOpenInvite={() => setInviteOpen(true)}
+            />
+          ) : (
+            <>
+              {activeTab === 'home' && (
+                <HomeView
+                  mode="club"
+                  onNavigate={handleNavigate}
+                  onOpenInvite={() => setInviteOpen(true)}
+                />
+              )}
+              {activeTab === 'play' && <PlayView />}
+              {activeTab === 'ranking' && (
+                <RankingView onOpenRound={() => handleNavigate('play')} />
+              )}
+              {activeTab === 'matches' && <MatchesView />}
+              {activeTab === 'manage' && (
+                <ManageView
+                  subTab={manageSubTab}
+                  onSubTabChange={setManageSubTab}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* 모바일 하단 고정 탭바 — 로그인 후 동호회를 선택한 뒤에만 표시 */}
+      {hasSelectedClub && (
+        <nav
+          className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[#D6DDD4] bg-white/98 backdrop-blur lg:hidden"
+          aria-label="주요 메뉴"
+        >
+          <div className="mx-auto grid max-w-xl grid-cols-5 px-1.5 pt-1.5">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -160,91 +344,119 @@ export function ParkGolfOneShell() {
                   key={item.id}
                   type="button"
                   onClick={() => handleNavigate(item.id)}
-                  className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-3.5 text-left transition ${
-                    active
-                      ? 'bg-[#1B5E3A] text-white shadow-sm'
-                      : 'text-[#243129] hover:bg-[#EFF2EA]'
+                  className={`flex min-h-[3.8rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-0.5 transition ${
+                    active ? 'bg-[#E6F2EB] text-[#155E34]' : 'text-[#5A6C62]'
                   }`}
                 >
-                  <Icon className="h-5 w-5 shrink-0" />
-                  <div>
-                    <p className="text-[1rem] font-extrabold leading-tight">
-                      {item.label}
-                    </p>
-                    <p
-                      className={`text-[0.76rem] font-medium ${
-                        active ? 'text-[#CFE6D8]' : 'text-[#687A70]'
-                      }`}
-                    >
-                      {item.desc}
-                    </p>
-                  </div>
+                  <Icon
+                    className={`h-5 w-5 sm:h-6 sm:w-6 ${
+                      active ? 'stroke-[2.5]' : ''
+                    }`}
+                  />
+                  <span className="whitespace-nowrap text-[0.76rem] font-extrabold leading-none sm:text-[0.8rem]">
+                    {item.shortLabel}
+                  </span>
                 </button>
               );
             })}
+          </div>
+        </nav>
+      )}
 
-            <div className="mt-3 border-t border-[#E2E7DF] pt-3">
-              <button
-                type="button"
-                onClick={() => setInviteOpen(true)}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#FEE500] px-3 py-3 text-[0.92rem] font-extrabold text-[#191919] transition hover:bg-[#F5DC00]"
-              >
-                <Share2 className="h-4 w-4" />
-                카톡 링크 초대
-              </button>
-            </div>
-          </nav>
-        </aside>
-
-        {/* 메인 콘텐츠 */}
-        <main className="min-w-0 flex-1">
-          {activeTab === 'home' && (
-            <HomeView
-              onNavigate={handleNavigate}
-              onOpenInvite={() => setInviteOpen(true)}
-            />
-          )}
-          {activeTab === 'play' && <PlayView />}
-          {activeTab === 'ranking' && (
-            <RankingView onOpenRound={() => handleNavigate('play')} />
-          )}
-          {activeTab === 'matches' && <MatchesView />}
-          {activeTab === 'manage' && (
-            <ManageView
-              subTab={manageSubTab}
-              onSubTabChange={setManageSubTab}
-            />
-          )}
-        </main>
-      </div>
-
-      {/* 모바일 하단 고정 탭바 */}
-      <nav
-        className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[#D6DDD4] bg-white/98 backdrop-blur lg:hidden"
-        aria-label="주요 메뉴"
+      {/* 간편 로그인 모달 */}
+      <Modal
+        open={loginOpen}
+        title="PARKGOLF ONE 로그인"
+        onClose={() => setLoginOpen(false)}
       >
-        <div className="mx-auto grid max-w-xl grid-cols-5 px-1.5 pt-1.5">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavigate(item.id)}
-                className={`flex min-h-[3.8rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl px-0.5 transition ${
-                  active ? 'bg-[#E6F2EB] text-[#155E34]' : 'text-[#5A6C62]'
-                }`}
+        <div className="space-y-4">
+          {loginHint && (
+            <div className="rounded-xl bg-[#E6F2EB] p-3 text-[0.9rem] font-bold text-[#124229]">
+              {loginHint}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              login({
+                name: loginName,
+                phone: loginPhone,
+                region: loginRegion,
+                provider: 'kakao',
+              });
+              setLoginOpen(false);
+              setActiveTab('home');
+            }}
+            className="flex min-h-[3.25rem] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#FEE500] px-4 text-[1rem] font-extrabold text-[#191919] shadow-xs transition hover:bg-[#F5DC00]"
+          >
+            카카오로 3초 간편 시작 (체험)
+          </button>
+
+          <div className="relative py-1 text-center text-[0.82rem] font-bold text-[#687A70]">
+            <span className="relative z-10 bg-white px-3">
+              또는 이름·전화번호로 로그인
+            </span>
+            <div className="absolute inset-x-0 top-1/2 border-t border-[#D6DDD4]" />
+          </div>
+
+          <form
+            className="space-y-3.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              login({
+                name: loginName,
+                phone: loginPhone,
+                region: loginRegion,
+                provider: 'phone',
+              });
+              setLoginOpen(false);
+              setActiveTab('home');
+            }}
+          >
+            <div>
+              <FieldLabel htmlFor="login-name">이름</FieldLabel>
+              <input
+                id="login-name"
+                className={inputClassName}
+                value={loginName}
+                onChange={(e) => setLoginName(e.target.value)}
+                placeholder="홍길동"
+                required
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="login-phone">휴대폰 번호</FieldLabel>
+              <input
+                id="login-phone"
+                className={inputClassName}
+                value={loginPhone}
+                onChange={(e) => setLoginPhone(e.target.value)}
+                placeholder="010-1234-5678"
+                required
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="login-region">주 활동 지역</FieldLabel>
+              <select
+                id="login-region"
+                className={inputClassName}
+                value={loginRegion}
+                onChange={(e) => setLoginRegion(e.target.value)}
               >
-                <Icon className={`h-5 w-5 sm:h-6 sm:w-6 ${active ? 'stroke-[2.5]' : ''}`} />
-                <span className="whitespace-nowrap text-[0.76rem] font-extrabold leading-none sm:text-[0.8rem]">
-                  {item.shortLabel}
-                </span>
-              </button>
-            );
-          })}
+                {REGION_OPTIONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <BigButton type="submit" className="w-full">
+              로그인하기
+            </BigButton>
+          </form>
         </div>
-      </nav>
+      </Modal>
 
       {/* 카톡 초대 & 앱 설치 안내 모달 */}
       <Modal
@@ -255,7 +467,8 @@ export function ParkGolfOneShell() {
         <div className="space-y-4">
           <div className="rounded-2xl bg-[#FFFBEA] p-4 text-[0.9rem] text-[#3A3000]">
             <p className="font-extrabold">
-              초대 코드: <span className="tracking-wider">{state.club.inviteCode}</span>
+              초대 코드:{' '}
+              <span className="tracking-wider">{state.club.inviteCode}</span>
             </p>
             <p className="mt-1">
               아래 안내문을 복사해서 카카오톡 단체방에 붙여넣으면, 회원분들이

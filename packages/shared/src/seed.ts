@@ -871,9 +871,10 @@ const jamsilWorkspace: ClubWorkspace = {
 };
 
 export const initialAppState: AppState = {
+  currentUser: null,
   userRegion: '서울 마포·영등포',
   fontScale: 'large',
-  activeClubId: hangangClub.id,
+  activeClubId: null,
   myClubIds: [hangangClub.id, jamsilClub.id],
   clubs: [
     hangangClub,

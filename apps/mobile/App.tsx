@@ -75,17 +75,18 @@ function ParkGolfOneMobileApp() {
   }, [rawState.activeClubId, rawState.clubs]);
 
   const ws: ClubWorkspace = useMemo(() => {
-    return (
-      rawState.clubWorkspaces[rawState.activeClubId] ??
-      rawState.clubWorkspaces[initialAppState.activeClubId]
-    );
-  }, [rawState.activeClubId, rawState.clubWorkspaces]);
+    if (rawState.activeClubId && rawState.clubWorkspaces[rawState.activeClubId]) {
+      return rawState.clubWorkspaces[rawState.activeClubId];
+    }
+    const fallbackId = rawState.clubs[0]?.id;
+    return rawState.clubWorkspaces[fallbackId];
+  }, [rawState.activeClubId, rawState.clubWorkspaces, rawState.clubs]);
 
   const updateWs = (updater: (cur: ClubWorkspace) => ClubWorkspace) => {
     setRawState((prev) => {
-      const cur =
-        prev.clubWorkspaces[prev.activeClubId] ??
-        prev.clubWorkspaces[initialAppState.activeClubId];
+      if (!prev.activeClubId) return prev;
+      const cur = prev.clubWorkspaces[prev.activeClubId];
+      if (!cur) return prev;
       return {
         ...prev,
         clubWorkspaces: {
@@ -367,10 +368,27 @@ function ParkGolfOneMobileApp() {
     );
   };
 
+  const isLoggedIn = rawState.currentUser !== null;
+  const hasSelectedClub = isLoggedIn && rawState.activeClubId !== null;
   const nextRound = ws.reservations.find((r) => r.status === '모집중');
   const myId = ws.members[0]?.id ?? 'm1';
   const parTotal = getParTotal(activeScorecard.pars);
   const currentPar = activeScorecard.pars[selectedHole];
+
+  const handleQuickLogin = () => {
+    setRawState((prev) => ({
+      ...prev,
+      currentUser: {
+        id: `u-${Date.now()}`,
+        name: '김성호',
+        phone: '010-2345-6789',
+        region: prev.userRegion,
+        provider: 'kakao',
+      },
+      activeClubId: null,
+    }));
+    setTab('home');
+  };
 
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
@@ -383,7 +401,11 @@ function ParkGolfOneMobileApp() {
             ⛳ PARKGOLF ONE
           </Text>
           <Text style={[styles.brandSub, { fontSize: fs(12) }]} numberOfLines={1}>
-            {activeClub.name}
+            {hasSelectedClub
+              ? activeClub.name
+              : isLoggedIn
+                ? `${rawState.currentUser?.name}님 · 동호회 선택`
+                : '우리동네 파크골프 플랫폼'}
           </Text>
         </View>
         <View style={styles.fontToggleGroup}>
@@ -419,7 +441,44 @@ function ParkGolfOneMobileApp() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
       >
-        {tab === 'home' && (
+        {!isLoggedIn && (
+          <View style={styles.sectionGap}>
+            <View style={styles.hero}>
+              <Text style={[styles.heroSub, { fontSize: fs(13) }]}>
+                쉽고 글씨가 큰 파크골프 동호회 플랫폼
+              </Text>
+              <Text style={[styles.heroTitle, { fontSize: fs(21) }]}>
+                우리동네 파크골프 소식 한눈에!
+              </Text>
+              <Text style={[styles.heroBody, { fontSize: fs(13) }]}>
+                로그인하면 동호회를 선택해 라운딩·랭킹·교류전·모임관리를 바로 사용할 수 있습니다.
+              </Text>
+              <Pressable style={styles.kakaoBtn} onPress={handleQuickLogin}>
+                <Text style={[styles.kakaoBtnText, { fontSize: fs(15) }]}>
+                  카카오로 3초 간편 로그인 (체험)
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
+                📍 우리동네 인기 동호회 ({rawState.userRegion})
+              </Text>
+              {localPopularClubs.map((club) => (
+                <View key={club.id} style={styles.itemBox}>
+                  <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
+                    {club.name} · ♥ {club.likes}
+                  </Text>
+                  <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
+                    {club.region} · {club.homeCourse} · {club.memberCount}명
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {isLoggedIn && tab === 'home' && (
           <View style={styles.sectionGap}>
             {/* 현재 동호회 & 개설/전환 배너 */}
             <View style={styles.hero}>
@@ -1076,7 +1135,8 @@ function ParkGolfOneMobileApp() {
         )}
       </ScrollView>
 
-      {/* 하단 탭바 */}
+      {/* 하단 탭바 — 로그인 후 동호회를 선택한 뒤에만 표시 */}
+      {hasSelectedClub && (
       <View style={styles.tabBar}>
         {(
           [
@@ -1108,6 +1168,7 @@ function ParkGolfOneMobileApp() {
           );
         })}
       </View>
+      )}
     </SafeAreaView>
   );
 }
