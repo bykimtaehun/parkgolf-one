@@ -10,8 +10,11 @@ import React, {
 } from 'react';
 import {
   STANDARD_9HOLE_PARS,
+  createClubWorkspace,
   initialAppState,
   type AppState,
+  type ClubInfo,
+  type ClubWorkspace,
   type FontScaleMode,
   type InterclubMatch,
   type LedgerEntry,
@@ -20,25 +23,50 @@ import {
   type Member,
   type MemberRole,
   type OrderStatus,
+  type PartnerClub,
   type Reservation,
   type RoundScorecard,
   type StoreCategory,
   type StoreProduct,
 } from '@parkgolf-one/shared';
 
-const STORAGE_KEY = 'parkgolf_one_state_v1';
+const STORAGE_KEY = 'parkgolf_one_state_v2';
 
 export type MainTab = 'home' | 'play' | 'ranking' | 'matches' | 'manage';
 export type ManageSubTab = 'members' | 'reservations' | 'settlement' | 'store';
 
+/**
+ * 현재 선택된 동호회 컨텍스트가 평탄화된 뷰 상태
+ * (라운딩·랭킹·교류전·모임관리 화면이 별도 수정 없이 선택된 동호회 데이터를 다루도록 지원)
+ */
+export interface ActiveClubViewState extends ClubWorkspace {
+  club: ClubInfo;
+  partnerClubs: PartnerClub[];
+  fontScale: FontScaleMode;
+}
+
 interface AppContextValue {
-  state: AppState;
+  rawState: AppState;
+  state: ActiveClubViewState;
   activeScorecard: RoundScorecard;
   hydrated: boolean;
   toast: string | null;
   showToast: (msg: string) => void;
   copyText: (text: string, label?: string) => Promise<void>;
   setFontScale: (mode: FontScaleMode) => void;
+  setUserRegion: (region: string) => void;
+  switchClub: (clubId: string) => void;
+  joinClub: (clubId: string) => void;
+  toggleLikeClub: (clubId: string) => void;
+  createClub: (input: {
+    name: string;
+    region: string;
+    homeCourse: string;
+    monthlyDues: number;
+    intro: string;
+    ownerName: string;
+    bankAccount?: string;
+  }) => string;
   updateAnnouncement: (text: string) => void;
   addMember: (input: {
     name: string;
@@ -108,59 +136,25 @@ function getTodayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/**
- * 이전 버전 localStorage(activeScorecard 단일 구조)도 안전하게 마이그레이션
- */
-function migrateSavedState(raw: unknown): AppState | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Partial<AppState> & {
-    activeScorecard?: Omit<RoundScorecard, 'status'> & {
-      status?: RoundScorecard['status'];
-    };
-  };
-  if (!obj.club || !Array.isArray(obj.members)) return null;
+function getActiveWorkspaceFromState(raw: AppState): ClubWorkspace {
+  return (
+    raw.clubWorkspaces[raw.activeClubId] ??
+    raw.clubWorkspaces[raw.clubs[0]?.id] ??
+    initialAppState.clubWorkspaces[initialAppState.activeClubId]
+  );
+}
 
-  if (Array.isArray(obj.scorecards) && obj.scorecards.length > 0) {
-    const normalized = obj.scorecards.map((sc) => ({
-      ...sc,
-      status: sc.status ?? '진행중',
-    }));
-    const activeId =
-      obj.activeScorecardId &&
-      normalized.some((sc) => sc.id === obj.activeScorecardId)
-        ? obj.activeScorecardId
-        : normalized[0].id;
-    return {
-      ...initialAppState,
-      ...obj,
-      scorecards: normalized,
-      activeScorecardId: activeId,
-    };
-  }
-
-  if (obj.activeScorecard) {
-    const migratedCard: RoundScorecard = {
-      ...obj.activeScorecard,
-      status: obj.activeScorecard.status ?? '진행중',
-    };
-    return {
-      ...initialAppState,
-      ...obj,
-      scorecards: [migratedCard, ...initialAppState.scorecards.slice(1)],
-      activeScorecardId: migratedCard.id,
-    };
-  }
-
-  return {
-    ...initialAppState,
-    ...obj,
-    scorecards: initialAppState.scorecards,
-    activeScorecardId: initialAppState.activeScorecardId,
-  };
+function generateInviteCode(name: string): string {
+  const letters = name
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 3);
+  const rand = Math.floor(100 + Math.random() * 900);
+  return `${letters || 'PG'}${rand}`;
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<AppState>(initialAppState);
+  const [rawState, setRawState] = useState<AppState>(initialAppState);
   const [hydrated, setHydrated] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -168,8 +162,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        const parsed = migrateSavedState(JSON.parse(saved));
-        if (parsed) setState(parsed);
+        const parsed = JSON.parse(saved) as Partial<AppState>;
+        if (
+          parsed &&
+          Array.isArray(parsed.clubs) &&
+          parsed.clubs.length > 0 &&
+          parsed.clubWorkspaces
+        ) {
+          setRawState({
+            ...initialAppState,
+            ...parsed,
+            activeClubId:
+              parsed.activeClubId &&
+              parsed.clubs.some((c) => c.id === parsed.activeClubId)
+                ? parsed.activeClubId
+                : parsed.clubs[0].id,
+            myClubIds: Array.isArray(parsed.myClubIds)
+              ? parsed.myClubIds
+              : initialAppState.myClubIds,
+          });
+        }
       }
     } catch {
       // ignore corrupted local storage
@@ -179,22 +191,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-font-scale', state.fontScale);
+    document.documentElement.setAttribute('data-font-scale', rawState.fontScale);
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rawState));
     } catch {
       // ignore storage quota errors
     }
-  }, [state, hydrated]);
+  }, [rawState, hydrated]);
+
+  const activeClub = useMemo(() => {
+    return (
+      rawState.clubs.find((c) => c.id === rawState.activeClubId) ??
+      rawState.clubs[0] ??
+      initialAppState.clubs[0]
+    );
+  }, [rawState.activeClubId, rawState.clubs]);
+
+  const activeWorkspace = useMemo(
+    () => getActiveWorkspaceFromState(rawState),
+    [rawState]
+  );
+
+  const state: ActiveClubViewState = useMemo(
+    () => ({
+      club: activeClub,
+      ...activeWorkspace,
+      partnerClubs: rawState.partnerClubs,
+      fontScale: rawState.fontScale,
+    }),
+    [activeClub, activeWorkspace, rawState.fontScale, rawState.partnerClubs]
+  );
 
   const activeScorecard = useMemo(() => {
     return (
-      state.scorecards.find((sc) => sc.id === state.activeScorecardId) ??
-      state.scorecards[0] ??
-      initialAppState.scorecards[0]
+      activeWorkspace.scorecards.find(
+        (sc) => sc.id === activeWorkspace.activeScorecardId
+      ) ??
+      activeWorkspace.scorecards[0] ??
+      initialAppState.clubWorkspaces[initialAppState.activeClubId].scorecards[0]
     );
-  }, [state.activeScorecardId, state.scorecards]);
+  }, [activeWorkspace.activeScorecardId, activeWorkspace.scorecards]);
+
+  const updateActiveWorkspace = useCallback(
+    (updater: (ws: ClubWorkspace) => ClubWorkspace) => {
+      setRawState((prev) => {
+        const cur = getActiveWorkspaceFromState(prev);
+        return {
+          ...prev,
+          clubWorkspaces: {
+            ...prev.clubWorkspaces,
+            [prev.activeClubId]: updater(cur),
+          },
+        };
+      });
+    },
+    []
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -226,7 +279,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setFontScale = useCallback(
     (mode: FontScaleMode) => {
-      setState((prev) => ({ ...prev, fontScale: mode }));
+      setRawState((prev) => ({ ...prev, fontScale: mode }));
       const label =
         mode === 'normal'
           ? '보통 글씨'
@@ -238,15 +291,117 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const setUserRegion = useCallback((region: string) => {
+    setRawState((prev) => ({ ...prev, userRegion: region }));
+  }, []);
+
+  const switchClub = useCallback(
+    (clubId: string) => {
+      const target = rawState.clubs.find((c) => c.id === clubId);
+      if (!target) return;
+      setRawState((prev) => ({ ...prev, activeClubId: clubId }));
+      showToast(`"${target.name}" 동호회로 전환했습니다.`);
+    },
+    [rawState.clubs, showToast]
+  );
+
+  const joinClub = useCallback(
+    (clubId: string) => {
+      const target = rawState.clubs.find((c) => c.id === clubId);
+      if (!target) return;
+      setRawState((prev) => {
+        const already = prev.myClubIds.includes(clubId);
+        const existingWs =
+          prev.clubWorkspaces[clubId] ??
+          createClubWorkspace(target, target.ownerName);
+        return {
+          ...prev,
+          activeClubId: clubId,
+          myClubIds: already ? prev.myClubIds : [...prev.myClubIds, clubId],
+          clubs: already
+            ? prev.clubs
+            : prev.clubs.map((c) =>
+                c.id === clubId ? { ...c, memberCount: c.memberCount + 1 } : c
+              ),
+          clubWorkspaces: {
+            ...prev.clubWorkspaces,
+            [clubId]: existingWs,
+          },
+        };
+      });
+      showToast(`"${target.name}"에 가입하고 바로 전환했습니다! 🎉`);
+    },
+    [rawState.clubs, showToast]
+  );
+
+  const toggleLikeClub = useCallback((clubId: string) => {
+    setRawState((prev) => ({
+      ...prev,
+      clubs: prev.clubs.map((c) =>
+        c.id === clubId ? { ...c, likes: c.likes + 1 } : c
+      ),
+    }));
+  }, []);
+
+  const createClub = useCallback(
+    (input: {
+      name: string;
+      region: string;
+      homeCourse: string;
+      monthlyDues: number;
+      intro: string;
+      ownerName: string;
+      bankAccount?: string;
+    }) => {
+      const id = makeId('club');
+      const newClub: ClubInfo = {
+        id,
+        name: input.name.trim(),
+        region: input.region.trim(),
+        areaGroup: input.region.trim(),
+        homeCourse: input.homeCourse.trim(),
+        foundedYear: new Date().getFullYear(),
+        monthlyDues: input.monthlyDues || 0,
+        bankAccount: input.bankAccount?.trim() || '개설 후 총무 계좌를 등록하세요',
+        inviteCode: generateInviteCode(input.name),
+        announcement: `${input.name.trim()} 개설을 축하합니다! 첫 라운딩 일정을 등록해보세요.`,
+        announcementDate: getTodayIso(),
+        intro:
+          input.intro.trim() ||
+          '함께 웃고 건강하게 운동하는 새 파크골프 동호회입니다.',
+        badge: '신규',
+        avgScore: 33,
+        memberCount: 1,
+        likes: 1,
+        ownerName: input.ownerName.trim() || '김성호',
+      };
+      const newWorkspace = createClubWorkspace(newClub, newClub.ownerName);
+
+      setRawState((prev) => ({
+        ...prev,
+        clubs: [newClub, ...prev.clubs],
+        myClubIds: [id, ...prev.myClubIds],
+        activeClubId: id,
+        clubWorkspaces: {
+          ...prev.clubWorkspaces,
+          [id]: newWorkspace,
+        },
+      }));
+      showToast(`"${newClub.name}" 동호회가 개설되었습니다! 🎉`);
+      return id;
+    },
+    [showToast]
+  );
+
   const updateAnnouncement = useCallback(
     (text: string) => {
-      setState((prev) => ({
+      setRawState((prev) => ({
         ...prev,
-        club: {
-          ...prev.club,
-          announcement: text,
-          announcementDate: getTodayIso(),
-        },
+        clubs: prev.clubs.map((c) =>
+          c.id === prev.activeClubId
+            ? { ...c, announcement: text, announcementDate: getTodayIso() }
+            : c
+        ),
       }));
       showToast('공지사항이 저장되었습니다.');
     },
@@ -277,60 +432,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         badges: ['신규 환영'],
         note: input.note?.trim() || undefined,
       };
-      setState((prev) => ({ ...prev, members: [...prev.members, newMember] }));
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        members: [...ws.members, newMember],
+      }));
       showToast(`${newMember.name}님이 동호회에 추가되었습니다.`);
     },
-    [showToast]
+    [showToast, updateActiveWorkspace]
   );
 
   const toggleMemberDues = useCallback(
     (memberId: string) => {
-      setState((prev) => {
-        const target = prev.members.find((m) => m.id === memberId);
-        if (!target) return prev;
-        const nextPaid = !target.monthlyDuesPaid;
-        showToast(
-          `${target.name}님 회비가 ${nextPaid ? '완납 처리' : '미납으로 변경'}되었습니다.`
-        );
-        return {
-          ...prev,
-          members: prev.members.map((m) =>
-            m.id === memberId ? { ...m, monthlyDuesPaid: nextPaid } : m
-          ),
-        };
-      });
+      const target = activeWorkspace.members.find((m) => m.id === memberId);
+      if (!target) return;
+      const nextPaid = !target.monthlyDuesPaid;
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        members: ws.members.map((m) =>
+          m.id === memberId ? { ...m, monthlyDuesPaid: nextPaid } : m
+        ),
+      }));
+      showToast(
+        `${target.name}님 회비가 ${nextPaid ? '완납 처리' : '미납으로 변경'}되었습니다.`
+      );
     },
-    [showToast]
+    [activeWorkspace.members, showToast, updateActiveWorkspace]
   );
 
   const approveMember = useCallback(
     (memberId: string) => {
-      setState((prev) => {
-        const target = prev.members.find((m) => m.id === memberId);
-        if (!target) return prev;
-        showToast(`${target.name}님의 가입이 승인되었습니다.`);
-        return {
-          ...prev,
-          members: prev.members.map((m) =>
-            m.id === memberId ? { ...m, status: '활동' } : m
-          ),
-        };
-      });
+      const target = activeWorkspace.members.find((m) => m.id === memberId);
+      if (!target) return;
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        members: ws.members.map((m) =>
+          m.id === memberId ? { ...m, status: '활동' } : m
+        ),
+      }));
+      showToast(`${target.name}님의 가입이 승인되었습니다.`);
     },
-    [showToast]
+    [activeWorkspace.members, showToast, updateActiveWorkspace]
   );
 
   const updateMemberStatus = useCallback(
     (memberId: string, status: Member['status']) => {
-      setState((prev) => ({
-        ...prev,
-        members: prev.members.map((m) =>
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        members: ws.members.map((m) =>
           m.id === memberId ? { ...m, status } : m
         ),
       }));
       showToast('회원 상태가 변경되었습니다.');
     },
-    [showToast]
+    [showToast, updateActiveWorkspace]
   );
 
   const addReservation = useCallback(
@@ -344,27 +498,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       capacity: number;
       note: string;
     }) => {
+      const defaultMemberId = activeWorkspace.members[0]?.id ?? 'm1';
       const next: Reservation = {
         id: makeId('r'),
         ...input,
-        attendeeIds: ['m1'],
+        attendeeIds: [defaultMemberId],
         waitlistIds: [],
         status: '모집중',
       };
-      setState((prev) => ({
-        ...prev,
-        reservations: [next, ...prev.reservations],
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        reservations: [next, ...ws.reservations],
       }));
       showToast('새 라운딩 예약이 등록되었습니다.');
     },
-    [showToast]
+    [activeWorkspace.members, showToast, updateActiveWorkspace]
   );
 
   const toggleAttendance = useCallback(
     (reservationId: string, memberId: string) => {
-      setState((prev) => ({
-        ...prev,
-        reservations: prev.reservations.map((r) => {
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        reservations: ws.reservations.map((r) => {
           if (r.id !== reservationId) return r;
           const isAttending = r.attendeeIds.includes(memberId);
           if (isAttending) {
@@ -382,7 +537,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (r.attendeeIds.length >= r.capacity) {
             const isWait = r.waitlistIds.includes(memberId);
             showToast(
-              isWait ? '대기 신청이 취소되었습니다.' : '정원이 차서 대기 명단에 등록되었습니다.'
+              isWait
+                ? '대기 신청이 취소되었습니다.'
+                : '정원이 차서 대기 명단에 등록되었습니다.'
             );
             return {
               ...r,
@@ -396,29 +553,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }),
       }));
     },
-    [showToast]
+    [showToast, updateActiveWorkspace]
   );
 
   const addLedgerEntry = useCallback(
     (input: Omit<LedgerEntry, 'id'>) => {
       const entry: LedgerEntry = { id: makeId('l'), ...input };
-      setState((prev) => ({ ...prev, ledger: [entry, ...prev.ledger] }));
+      updateActiveWorkspace((ws) => ({ ...ws, ledger: [entry, ...ws.ledger] }));
       showToast(`${input.type} 내역이 장부에 기록되었습니다.`);
     },
-    [showToast]
+    [showToast, updateActiveWorkspace]
   );
 
   const toggleLedgerSettled = useCallback(
     (entryId: string) => {
-      setState((prev) => ({
-        ...prev,
-        ledger: prev.ledger.map((e) =>
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        ledger: ws.ledger.map((e) =>
           e.id === entryId ? { ...e, settled: !e.settled } : e
         ),
       }));
       showToast('정산 확인 상태가 변경되었습니다.');
     },
-    [showToast]
+    [showToast, updateActiveWorkspace]
   );
 
   const addProduct = useCallback(
@@ -428,23 +585,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...input,
         category: input.category as StoreCategory,
       };
-      setState((prev) => ({ ...prev, products: [product, ...prev.products] }));
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        products: [product, ...ws.products],
+      }));
       showToast(`${product.name} 상품이 등록되었습니다.`);
     },
-    [showToast]
+    [showToast, updateActiveWorkspace]
   );
 
   const createOrder = useCallback(
     (productId: string, memberId: string, qty: number) => {
-      const product = state.products.find((p) => p.id === productId);
+      const product = activeWorkspace.products.find((p) => p.id === productId);
       if (!product || qty <= 0 || product.stock < qty) {
         showToast('재고가 부족하여 주문할 수 없습니다.');
         return false;
       }
       const totalAmount = product.price * qty;
-      setState((prev) => ({
-        ...prev,
-        products: prev.products.map((p) =>
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        products: ws.products.map((p) =>
           p.id === productId ? { ...p, stock: p.stock - qty } : p
         ),
         orders: [
@@ -457,36 +617,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             status: '주문접수',
             createdAt: getTodayIso(),
           },
-          ...prev.orders,
+          ...ws.orders,
         ],
       }));
       showToast(`${product.name} ${qty}개 주문이 접수되었습니다.`);
       return true;
     },
-    [showToast, state.products]
+    [activeWorkspace.products, showToast, updateActiveWorkspace]
   );
 
   const updateOrderStatus = useCallback(
     (orderId: string, status: OrderStatus) => {
-      setState((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) =>
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        orders: ws.orders.map((o) =>
           o.id === orderId ? { ...o, status } : o
         ),
       }));
       showToast(`주문 상태가 '${status}'(으)로 변경되었습니다.`);
     },
-    [showToast]
+    [showToast, updateActiveWorkspace]
   );
 
   const selectScorecard = useCallback(
     (scorecardId: string) => {
-      setState((prev) => {
-        if (!prev.scorecards.some((sc) => sc.id === scorecardId)) return prev;
-        return { ...prev, activeScorecardId: scorecardId };
+      updateActiveWorkspace((ws) => {
+        if (!ws.scorecards.some((sc) => sc.id === scorecardId)) return ws;
+        return { ...ws, activeScorecardId: scorecardId };
       });
     },
-    []
+    [updateActiveWorkspace]
   );
 
   const createScorecard = useCallback(
@@ -498,7 +658,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       memo?: string;
     }) => {
       const players = input.playerIds
-        .map((id) => state.members.find((m) => m.id === id))
+        .map((id) => activeWorkspace.members.find((m) => m.id === id))
         .filter((m): m is Member => Boolean(m))
         .map((m) => ({
           memberId: m.id,
@@ -515,7 +675,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const newCard: RoundScorecard = {
         id: newId,
         title: input.title.trim() || `${input.date} 친선 라운딩`,
-        courseName: input.courseName.trim() || state.club.homeCourse,
+        courseName: input.courseName.trim() || activeClub.homeCourse,
         date: input.date || getTodayIso(),
         status: '진행중',
         memo: input.memo?.trim() || undefined,
@@ -523,69 +683,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         players,
       };
 
-      setState((prev) => ({
-        ...prev,
-        scorecards: [newCard, ...prev.scorecards],
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        scorecards: [newCard, ...ws.scorecards],
         activeScorecardId: newId,
       }));
       showToast(`새 게임 "${newCard.title}"이 시작되었습니다! ⛳`);
       return newId;
     },
-    [showToast, state.club.homeCourse, state.members]
+    [activeClub.homeCourse, activeWorkspace.members, showToast, updateActiveWorkspace]
   );
 
   const toggleScorecardStatus = useCallback(
     (scorecardId: string) => {
-      setState((prev) => {
-        const target = prev.scorecards.find((sc) => sc.id === scorecardId);
-        if (!target) return prev;
-        const nextStatus: RoundScorecard['status'] =
-          target.status === '완료' ? '진행중' : '완료';
-        showToast(
-          nextStatus === '완료'
-            ? `"${target.title}" 기록이 완료 처리되었습니다.`
-            : `"${target.title}"을 다시 수정할 수 있도록 열었습니다.`
-        );
-        return {
-          ...prev,
-          scorecards: prev.scorecards.map((sc) =>
-            sc.id === scorecardId ? { ...sc, status: nextStatus } : sc
-          ),
-        };
-      });
+      const target = activeWorkspace.scorecards.find(
+        (sc) => sc.id === scorecardId
+      );
+      if (!target) return;
+      const nextStatus: RoundScorecard['status'] =
+        target.status === '완료' ? '진행중' : '완료';
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        scorecards: ws.scorecards.map((sc) =>
+          sc.id === scorecardId ? { ...sc, status: nextStatus } : sc
+        ),
+      }));
+      showToast(
+        nextStatus === '완료'
+          ? `"${target.title}" 기록이 완료 처리되었습니다.`
+          : `"${target.title}"을 다시 수정할 수 있도록 열었습니다.`
+      );
     },
-    [showToast]
+    [activeWorkspace.scorecards, showToast, updateActiveWorkspace]
   );
 
   const deleteScorecard = useCallback(
     (scorecardId: string) => {
-      setState((prev) => {
-        if (prev.scorecards.length <= 1) {
-          showToast('최소 1개의 게임 기록은 남겨두어야 합니다.');
-          return prev;
-        }
-        const remaining = prev.scorecards.filter((sc) => sc.id !== scorecardId);
+      if (activeWorkspace.scorecards.length <= 1) {
+        showToast('최소 1개의 게임 기록은 남겨두어야 합니다.');
+        return;
+      }
+      updateActiveWorkspace((ws) => {
+        const remaining = ws.scorecards.filter((sc) => sc.id !== scorecardId);
         const nextActive =
-          prev.activeScorecardId === scorecardId
+          ws.activeScorecardId === scorecardId
             ? remaining[0].id
-            : prev.activeScorecardId;
-        showToast('게임 기록이 삭제되었습니다.');
+            : ws.activeScorecardId;
         return {
-          ...prev,
+          ...ws,
           scorecards: remaining,
           activeScorecardId: nextActive,
         };
       });
+      showToast('게임 기록이 삭제되었습니다.');
     },
-    [showToast]
+    [activeWorkspace.scorecards.length, showToast, updateActiveWorkspace]
   );
 
   const adjustScore = useCallback(
     (playerIndex: number, holeIndex: number, delta: number) => {
-      setState((prev) => ({
-        ...prev,
-        scorecards: prev.scorecards.map((sc) => {
-          if (sc.id !== prev.activeScorecardId) return sc;
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        scorecards: ws.scorecards.map((sc) => {
+          if (sc.id !== ws.activeScorecardId) return sc;
           return {
             ...sc,
             players: sc.players.map((p, pIdx) => {
@@ -600,14 +760,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }),
       }));
     },
-    []
+    [updateActiveWorkspace]
   );
 
   const resetScorecard = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      scorecards: prev.scorecards.map((sc) => {
-        if (sc.id !== prev.activeScorecardId) return sc;
+    updateActiveWorkspace((ws) => ({
+      ...ws,
+      scorecards: ws.scorecards.map((sc) => {
+        if (sc.id !== ws.activeScorecardId) return sc;
         return {
           ...sc,
           players: sc.players.map((p) => ({
@@ -618,7 +778,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }),
     }));
     showToast('선택된 게임의 타수가 기준 타수(Par)로 초기화되었습니다.');
-  }, [showToast]);
+  }, [showToast, updateActiveWorkspace]);
 
   const createMatchRequest = useCallback(
     (input: {
@@ -632,14 +792,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       format: MatchFormat;
       message: string;
     }) => {
-      const opponent = state.partnerClubs.find(
+      const opponent = rawState.partnerClubs.find(
         (c) => c.id === input.opponentClubId
       );
       if (!opponent) return;
       const newMatch: InterclubMatch = {
         id: makeId('mt'),
         title: input.title.trim() || `${opponent.name} 친선 교류전`,
-        hostClubName: state.club.name,
+        hostClubName: activeClub.name,
         opponentClubId: opponent.id,
         opponentClubName: opponent.name,
         region: input.region.trim() || opponent.region,
@@ -651,17 +811,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         status: '수락대기',
         message: input.message.trim(),
       };
-      setState((prev) => ({ ...prev, matches: [newMatch, ...prev.matches] }));
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        matches: [newMatch, ...ws.matches],
+      }));
       showToast(`${opponent.name}에 교류전 신청을 보냈습니다!`);
     },
-    [showToast, state.club.name, state.partnerClubs]
+    [activeClub.name, rawState.partnerClubs, showToast, updateActiveWorkspace]
   );
 
   const updateMatchStatus = useCallback(
     (matchId: string, status: MatchStatus, resultText?: string) => {
-      setState((prev) => ({
-        ...prev,
-        matches: prev.matches.map((m) =>
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        matches: ws.matches.map((m) =>
           m.id === matchId
             ? { ...m, status, resultText: resultText ?? m.resultText }
             : m
@@ -669,11 +832,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
       showToast(`교류전 상태가 '${status}'(으)로 변경되었습니다.`);
     },
-    [showToast]
+    [showToast, updateActiveWorkspace]
   );
 
   const resetDemoData = useCallback(() => {
-    setState(initialAppState);
+    setRawState(initialAppState);
     try {
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -685,6 +848,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return (
     <AppContext.Provider
       value={{
+        rawState,
         state,
         activeScorecard,
         hydrated,
@@ -692,6 +856,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         showToast,
         copyText,
         setFontScale,
+        setUserRegion,
+        switchClub,
+        joinClub,
+        toggleLikeClub,
+        createClub,
         updateAnnouncement,
         addMember,
         toggleMemberDues,

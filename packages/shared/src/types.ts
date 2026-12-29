@@ -23,6 +23,7 @@ export interface ClubInfo {
   id: string;
   name: string;
   region: string;
+  areaGroup: string; // 예: '서울 마포·영등포', '서울 송파', '경기 양평'
   homeCourse: string;
   foundedYear: number;
   monthlyDues: number;
@@ -30,6 +31,23 @@ export interface ClubInfo {
   inviteCode: string;
   announcement: string;
   announcementDate: string;
+  intro: string;
+  badge?: string;
+  avgScore: number;
+  memberCount: number; // 플랫폼 노출 회원 수 (워크스페이스 확장 기준)
+  likes: number;
+  ownerName: string;
+}
+
+export interface ClubWorkspace {
+  members: Member[];
+  reservations: Reservation[];
+  ledger: LedgerEntry[];
+  products: StoreProduct[];
+  orders: StoreOrder[];
+  scorecards: RoundScorecard[];
+  activeScorecardId: string;
+  matches: InterclubMatch[];
 }
 
 export type ReservationStatus = '모집중' | '마감' | '완료';
@@ -164,15 +182,11 @@ export interface InterclubMatch {
 }
 
 export interface AppState {
-  club: ClubInfo;
-  members: Member[];
-  reservations: Reservation[];
-  ledger: LedgerEntry[];
-  products: StoreProduct[];
-  orders: StoreOrder[];
-  scorecards: RoundScorecard[];
-  activeScorecardId: string;
+  userRegion: string;
+  clubs: ClubInfo[];
+  myClubIds: string[];
+  activeClubId: string;
+  clubWorkspaces: Record<string, ClubWorkspace>;
   partnerClubs: PartnerClub[];
-  matches: InterclubMatch[];
   fontScale: FontScaleMode;
 }

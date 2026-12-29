@@ -19,6 +19,7 @@ import {
   buildInviteMessage,
   buildSettlementShareText,
   calculateFinancialSummary,
+  createClubWorkspace,
   fontScaleLabels,
   fontScaleMultiplier,
   formatDateKorean,
@@ -33,6 +34,8 @@ import {
   palette,
   splitCostPerPerson,
   type AppState,
+  type ClubInfo,
+  type ClubWorkspace,
   type FontScaleMode,
   type RoundScorecard,
 } from '@parkgolf-one/shared';
@@ -50,40 +53,97 @@ export default function App() {
 }
 
 function ParkGolfOneMobileApp() {
-  const [state, setState] = useState<AppState>(initialAppState);
+  const [rawState, setRawState] = useState<AppState>(initialAppState);
   const [tab, setTab] = useState<MainTab>('home');
   const [rankingSub, setRankingSub] = useState<RankingSubTab>('byDate');
   const [manageSub, setManageSub] = useState<ManageSubTab>('members');
   const [selectedHole, setSelectedHole] = useState(0);
   const [splitTotal, setSplitTotal] = useState('125000');
   const [splitCount, setSplitCount] = useState('6');
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newClubName, setNewClubName] = useState('');
+  const [newClubCourse, setNewClubCourse] = useState('');
 
-  const scale = fontScaleMultiplier[state.fontScale];
+  const scale = fontScaleMultiplier[rawState.fontScale];
   const fs = (base: number) => Math.round(base * scale);
+
+  const activeClub: ClubInfo = useMemo(() => {
+    return (
+      rawState.clubs.find((c) => c.id === rawState.activeClubId) ??
+      rawState.clubs[0]
+    );
+  }, [rawState.activeClubId, rawState.clubs]);
+
+  const ws: ClubWorkspace = useMemo(() => {
+    return (
+      rawState.clubWorkspaces[rawState.activeClubId] ??
+      rawState.clubWorkspaces[initialAppState.activeClubId]
+    );
+  }, [rawState.activeClubId, rawState.clubWorkspaces]);
+
+  const updateWs = (updater: (cur: ClubWorkspace) => ClubWorkspace) => {
+    setRawState((prev) => {
+      const cur =
+        prev.clubWorkspaces[prev.activeClubId] ??
+        prev.clubWorkspaces[initialAppState.activeClubId];
+      return {
+        ...prev,
+        clubWorkspaces: {
+          ...prev.clubWorkspaces,
+          [prev.activeClubId]: updater(cur),
+        },
+      };
+    });
+  };
 
   const activeScorecard: RoundScorecard = useMemo(() => {
     return (
-      state.scorecards.find((sc) => sc.id === state.activeScorecardId) ??
-      state.scorecards[0] ??
-      initialAppState.scorecards[0]
+      ws.scorecards.find((sc) => sc.id === ws.activeScorecardId) ??
+      ws.scorecards[0]
     );
-  }, [state.activeScorecardId, state.scorecards]);
+  }, [ws.activeScorecardId, ws.scorecards]);
+
+  const myClubs = useMemo(
+    () =>
+      rawState.myClubIds
+        .map((id) => rawState.clubs.find((c) => c.id === id))
+        .filter((c): c is ClubInfo => Boolean(c)),
+    [rawState.clubs, rawState.myClubIds]
+  );
+
+  const localPopularClubs = useMemo(() => {
+    const matched = rawState.clubs.filter(
+      (c) =>
+        c.areaGroup === rawState.userRegion ||
+        c.region.includes(rawState.userRegion.split(' ')[0])
+    );
+    return [...(matched.length > 0 ? matched : rawState.clubs)]
+      .sort((a, b) => b.likes - a.likes)
+      .slice(0, 3);
+  }, [rawState.clubs, rawState.userRegion]);
+
+  const nationalPopularClubs = useMemo(
+    () =>
+      [...rawState.clubs].sort((a, b) => b.likes - a.likes).slice(0, 4),
+    [rawState.clubs]
+  );
 
   const summary = useMemo(
     () =>
       calculateFinancialSummary(
-        state.club,
-        state.members,
-        state.ledger,
-        state.orders
+        activeClub,
+        ws.members,
+        ws.ledger,
+        ws.orders
       ),
-    [state]
+    [activeClub, ws.ledger, ws.members, ws.orders]
   );
 
   const dateGroups = useMemo(
-    () => groupScorecardsByDate(state.scorecards),
-    [state.scorecards]
+    () => groupScorecardsByDate(ws.scorecards),
+    [ws.scorecards]
   );
+
   const split = useMemo(
     () =>
       splitCostPerPerson(
@@ -102,35 +162,103 @@ function ParkGolfOneMobileApp() {
     }
   };
 
-  const toggleAttendance = (resId: string) => {
-    setState((prev) => ({
+  const handleCreateClub = () => {
+    if (!newClubName.trim() || !newClubCourse.trim()) {
+      Alert.alert('안내', '동호회 이름과 주 구장을 입력해주세요.');
+      return;
+    }
+    const id = `club-${Date.now()}`;
+    const club: ClubInfo = {
+      id,
+      name: newClubName.trim(),
+      region: rawState.userRegion,
+      areaGroup: rawState.userRegion,
+      homeCourse: newClubCourse.trim(),
+      foundedYear: new Date().getFullYear(),
+      monthlyDues: 20000,
+      bankAccount: '개설 후 총무 계좌를 등록하세요',
+      inviteCode: `PG${Math.floor(100 + Math.random() * 900)}`,
+      announcement: `${newClubName.trim()} 개설을 축하합니다!`,
+      announcementDate: new Date().toISOString().slice(0, 10),
+      intro: '함께 웃고 건강하게 운동하는 새 파크골프 동호회입니다.',
+      badge: '신규',
+      avgScore: 33,
+      memberCount: 1,
+      likes: 1,
+      ownerName: '김성호',
+    };
+    const newWs = createClubWorkspace(club, '김성호');
+    setRawState((prev) => ({
       ...prev,
-      reservations: prev.reservations.map((r) => {
+      clubs: [club, ...prev.clubs],
+      myClubIds: [id, ...prev.myClubIds],
+      activeClubId: id,
+      clubWorkspaces: {
+        ...prev.clubWorkspaces,
+        [id]: newWs,
+      },
+    }));
+    setNewClubName('');
+    setNewClubCourse('');
+    setShowCreateForm(false);
+    Alert.alert('개설 완료', `"${club.name}" 동호회가 개설되었습니다.`);
+  };
+
+  const joinOrSwitchClub = (clubId: string) => {
+    const club = rawState.clubs.find((c) => c.id === clubId);
+    if (!club) return;
+    setRawState((prev) => {
+      const already = prev.myClubIds.includes(clubId);
+      return {
+        ...prev,
+        activeClubId: clubId,
+        myClubIds: already ? prev.myClubIds : [...prev.myClubIds, clubId],
+        clubs: already
+          ? prev.clubs
+          : prev.clubs.map((c) =>
+              c.id === clubId ? { ...c, memberCount: c.memberCount + 1 } : c
+            ),
+        clubWorkspaces: {
+          ...prev.clubWorkspaces,
+          [clubId]:
+            prev.clubWorkspaces[clubId] ??
+            createClubWorkspace(club, club.ownerName),
+        },
+      };
+    });
+    Alert.alert('동호회 전환', `"${club.name}" 화면으로 이동했습니다.`);
+  };
+
+  const toggleAttendance = (resId: string) => {
+    const myId = ws.members[0]?.id ?? 'm1';
+    updateWs((cur) => ({
+      ...cur,
+      reservations: cur.reservations.map((r) => {
         if (r.id !== resId) return r;
-        const exists = r.attendeeIds.includes('m1');
+        const exists = r.attendeeIds.includes(myId);
         return {
           ...r,
           attendeeIds: exists
-            ? r.attendeeIds.filter((id) => id !== 'm1')
-            : [...r.attendeeIds, 'm1'],
+            ? r.attendeeIds.filter((id) => id !== myId)
+            : [...r.attendeeIds, myId],
         };
       }),
     }));
   };
 
   const toggleDues = (memberId: string) => {
-    setState((prev) => ({
-      ...prev,
-      members: prev.members.map((m) =>
+    updateWs((cur) => ({
+      ...cur,
+      members: cur.members.map((m) =>
         m.id === memberId ? { ...m, monthlyDuesPaid: !m.monthlyDuesPaid } : m
       ),
     }));
   };
 
   const approveMember = (memberId: string) => {
-    setState((prev) => ({
-      ...prev,
-      members: prev.members.map((m) =>
+    updateWs((cur) => ({
+      ...cur,
+      members: cur.members.map((m) =>
         m.id === memberId ? { ...m, status: '활동' } : m
       ),
     }));
@@ -138,7 +266,7 @@ function ParkGolfOneMobileApp() {
 
   const startNewGame = () => {
     const today = new Date().toISOString().slice(0, 10);
-    const participants = state.members
+    const participants = ws.members
       .filter((m) => m.status === '활동')
       .slice(0, 4)
       .map((m) => ({
@@ -150,16 +278,16 @@ function ParkGolfOneMobileApp() {
     const newCard: RoundScorecard = {
       id: `sc-${Date.now()}`,
       title: `${Number(today.slice(5, 7))}월 ${Number(today.slice(8, 10))}일 새 라운딩`,
-      courseName: state.club.homeCourse,
+      courseName: activeClub.homeCourse,
       date: today,
       status: '진행중',
       pars: [...STANDARD_9HOLE_PARS],
       players: participants,
     };
 
-    setState((prev) => ({
-      ...prev,
-      scorecards: [newCard, ...prev.scorecards],
+    updateWs((cur) => ({
+      ...cur,
+      scorecards: [newCard, ...cur.scorecards],
       activeScorecardId: newCard.id,
     }));
     setSelectedHole(0);
@@ -167,10 +295,10 @@ function ParkGolfOneMobileApp() {
   };
 
   const adjustScore = (playerIndex: number, delta: number) => {
-    setState((prev) => ({
-      ...prev,
-      scorecards: prev.scorecards.map((sc) => {
-        if (sc.id !== prev.activeScorecardId) return sc;
+    updateWs((cur) => ({
+      ...cur,
+      scorecards: cur.scorecards.map((sc) => {
+        if (sc.id !== cur.activeScorecardId) return sc;
         return {
           ...sc,
           players: sc.players.map((p, idx) => {
@@ -186,39 +314,39 @@ function ParkGolfOneMobileApp() {
   };
 
   const orderProduct = (productId: string) => {
-    const product = state.products.find((p) => p.id === productId);
+    const product = ws.products.find((p) => p.id === productId);
     if (!product || product.stock <= 0) return;
-    setState((prev) => ({
-      ...prev,
-      products: prev.products.map((p) =>
+    updateWs((cur) => ({
+      ...cur,
+      products: cur.products.map((p) =>
         p.id === productId ? { ...p, stock: p.stock - 1 } : p
       ),
       orders: [
         {
           id: `o-${Date.now()}`,
           productId,
-          memberId: 'm1',
+          memberId: cur.members[0]?.id ?? 'm1',
           qty: 1,
           totalAmount: product.price,
           status: '주문접수',
           createdAt: new Date().toISOString().slice(0, 10),
         },
-        ...prev.orders,
+        ...cur.orders,
       ],
     }));
     Alert.alert('주문 접수 완료', `${product.name} 1개가 접수되었습니다.`);
   };
 
   const requestInterclubMatch = (clubId: string) => {
-    const club = state.partnerClubs.find((c) => c.id === clubId);
+    const club = rawState.partnerClubs.find((c) => c.id === clubId);
     if (!club) return;
-    setState((prev) => ({
-      ...prev,
+    updateWs((cur) => ({
+      ...cur,
       matches: [
         {
           id: `mt-${Date.now()}`,
-          title: `${prev.club.name} vs ${club.name}`,
-          hostClubName: prev.club.name,
+          title: `${activeClub.name} vs ${club.name}`,
+          hostClubName: activeClub.name,
           opponentClubId: club.id,
           opponentClubName: club.name,
           region: club.region,
@@ -230,7 +358,7 @@ function ParkGolfOneMobileApp() {
           status: '수락대기',
           message: '즐겁고 매너 있는 친선 교류전 함께해요!',
         },
-        ...prev.matches,
+        ...cur.matches,
       ],
     }));
     Alert.alert(
@@ -239,7 +367,8 @@ function ParkGolfOneMobileApp() {
     );
   };
 
-  const nextRound = state.reservations.find((r) => r.status === '모집중');
+  const nextRound = ws.reservations.find((r) => r.status === '모집중');
+  const myId = ws.members[0]?.id ?? 'm1';
   const parTotal = getParTotal(activeScorecard.pars);
   const currentPar = activeScorecard.pars[selectedHole];
 
@@ -249,22 +378,22 @@ function ParkGolfOneMobileApp() {
 
       {/* 헤더 + 글씨 크기 조절 */}
       <View style={styles.header}>
-        <View>
-          <Text style={[styles.brand, { fontSize: fs(20) }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.brand, { fontSize: fs(19) }]}>
             ⛳ PARKGOLF ONE
           </Text>
-          <Text style={[styles.brandSub, { fontSize: fs(12) }]}>
-            {state.club.name}
+          <Text style={[styles.brandSub, { fontSize: fs(12) }]} numberOfLines={1}>
+            {activeClub.name}
           </Text>
         </View>
         <View style={styles.fontToggleGroup}>
           {(['normal', 'large', 'xlarge'] as FontScaleMode[]).map((mode) => {
-            const active = state.fontScale === mode;
+            const active = rawState.fontScale === mode;
             return (
               <Pressable
                 key={mode}
                 onPress={() =>
-                  setState((prev) => ({ ...prev, fontScale: mode }))
+                  setRawState((prev) => ({ ...prev, fontScale: mode }))
                 }
                 style={[
                   styles.fontToggleBtn,
@@ -292,33 +421,171 @@ function ParkGolfOneMobileApp() {
       >
         {tab === 'home' && (
           <View style={styles.sectionGap}>
+            {/* 현재 동호회 & 개설/전환 배너 */}
             <View style={styles.hero}>
               <Text style={[styles.heroSub, { fontSize: fs(13) }]}>
-                {state.club.region} · {state.club.homeCourse}
+                현재 선택 · {activeClub.region}
               </Text>
-              <Text style={[styles.heroTitle, { fontSize: fs(22) }]}>
-                {state.club.name}
+              <Text style={[styles.heroTitle, { fontSize: fs(21) }]}>
+                {activeClub.name}
               </Text>
-              <Text style={[styles.heroBody, { fontSize: fs(14) }]}>
-                오늘도 건강하고 즐거운 라운딩 되세요!
+              <Text style={[styles.heroBody, { fontSize: fs(13) }]}>
+                내 동호회 {myClubs.length}곳 관리 중
               </Text>
-              <Pressable
-                style={styles.kakaoBtn}
-                onPress={() => shareText(buildInviteMessage(state.club))}
+              <View style={styles.rowGap}>
+                <Pressable
+                  style={[
+                    styles.kakaoBtn,
+                    { flex: 1, backgroundColor: palette.accent },
+                  ]}
+                  onPress={() => setShowCreateForm((v) => !v)}
+                >
+                  <Text
+                    style={[
+                      styles.kakaoBtnText,
+                      { fontSize: fs(14), color: '#FFFFFF' },
+                    ]}
+                  >
+                    + 동호회 개설
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.kakaoBtn, { flex: 1 }]}
+                  onPress={() => shareText(buildInviteMessage(activeClub))}
+                >
+                  <Text style={[styles.kakaoBtnText, { fontSize: fs(14) }]}>
+                    카톡 초대
+                  </Text>
+                </Pressable>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginTop: 8 }}
               >
-                <Text style={[styles.kakaoBtnText, { fontSize: fs(15) }]}>
-                  카카오톡으로 회원 초대하기
-                </Text>
-              </Pressable>
+                {myClubs.map((club) => {
+                  const active = club.id === rawState.activeClubId;
+                  return (
+                    <Pressable
+                      key={club.id}
+                      onPress={() => joinOrSwitchClub(club.id)}
+                      style={[
+                        styles.clubChip,
+                        active && styles.clubChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.clubChipTitle,
+                          active && styles.clubChipTextActive,
+                        ]}
+                      >
+                        {club.name}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.clubChipSub,
+                          active && { color: palette.textMuted },
+                        ]}
+                      >
+                        {club.region} · {club.memberCount}명
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
             </View>
 
-            <View style={[styles.card, styles.noticeCard]}>
-              <Text style={[styles.noticeLabel, { fontSize: fs(14) }]}>
-                📢 동호회 공지 ({state.club.announcementDate})
+            {showCreateForm && (
+              <View style={styles.card}>
+                <Text style={[styles.cardTitle, { fontSize: fs(16) }]}>
+                  새 동호회 개설하기
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  value={newClubName}
+                  onChangeText={setNewClubName}
+                  placeholder="동호회 이름 (예: 상암 노을 파크골프회)"
+                />
+                <TextInput
+                  style={styles.input}
+                  value={newClubCourse}
+                  onChangeText={setNewClubCourse}
+                  placeholder="주 구장 (예: 난지 한강 파크골프장)"
+                />
+                <Pressable style={styles.bigBtn} onPress={handleCreateClub}>
+                  <Text style={[styles.bigBtnText, { fontSize: fs(15) }]}>
+                    개설 완료
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            {/* 우리동네 인기 동호회 */}
+            <View style={styles.card}>
+              <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
+                📍 우리동네 인기 동호회 ({rawState.userRegion})
               </Text>
-              <Text style={[styles.bodyText, { fontSize: fs(15) }]}>
-                {state.club.announcement}
+              {localPopularClubs.map((club) => {
+                const joined = rawState.myClubIds.includes(club.id);
+                return (
+                  <View key={club.id} style={styles.itemBox}>
+                    <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
+                      {club.name} · ♥ {club.likes}
+                    </Text>
+                    <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
+                      {club.region} · {club.homeCourse} · {club.memberCount}명
+                    </Text>
+                    <Pressable
+                      style={joined ? styles.bigBtnSoft : styles.bigBtn}
+                      onPress={() => joinOrSwitchClub(club.id)}
+                    >
+                      <Text
+                        style={[
+                          joined ? styles.bigBtnTextSoft : styles.bigBtnText,
+                          { fontSize: fs(14) },
+                        ]}
+                      >
+                        {joined ? '이 동호회 열기' : '가입하고 관리하기'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+
+            {/* 전국 인기 동호회 */}
+            <View style={styles.card}>
+              <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
+                🔥 전국 인기 동호회
               </Text>
+              {nationalPopularClubs.map((club, idx) => {
+                const joined = rawState.myClubIds.includes(club.id);
+                return (
+                  <View key={club.id} style={styles.itemBox}>
+                    <Text style={[styles.rowTitle, { fontSize: fs(15) }]}>
+                      {idx + 1}. {club.name} · ♥ {club.likes}
+                    </Text>
+                    <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
+                      {club.region} · 평균 {club.avgScore}타 · {club.memberCount}명
+                    </Text>
+                    <Pressable
+                      style={joined ? styles.bigBtnSoft : styles.bigBtn}
+                      onPress={() => joinOrSwitchClub(club.id)}
+                    >
+                      <Text
+                        style={[
+                          joined ? styles.bigBtnTextSoft : styles.bigBtnText,
+                          { fontSize: fs(14) },
+                        ]}
+                      >
+                        {joined ? '이 동호회 열기' : '가입하고 관리하기'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
             </View>
 
             {nextRound && (
@@ -330,14 +597,10 @@ function ParkGolfOneMobileApp() {
                   {formatDateKorean(nextRound.date)} · {nextRound.time} ·{' '}
                   {nextRound.courseName}
                 </Text>
-                <Text style={[styles.bodyText, { fontSize: fs(14) }]}>
-                  참가비 {formatWon(nextRound.feePerPerson)} · 신청{' '}
-                  {nextRound.attendeeIds.length}/{nextRound.capacity}명
-                </Text>
                 <Pressable
                   style={[
                     styles.bigBtn,
-                    nextRound.attendeeIds.includes('m1') && styles.bigBtnSoft,
+                    nextRound.attendeeIds.includes(myId) && styles.bigBtnSoft,
                   ]}
                   onPress={() => toggleAttendance(nextRound.id)}
                 >
@@ -345,30 +608,17 @@ function ParkGolfOneMobileApp() {
                     style={[
                       styles.bigBtnText,
                       { fontSize: fs(15) },
-                      nextRound.attendeeIds.includes('m1') &&
+                      nextRound.attendeeIds.includes(myId) &&
                         styles.bigBtnTextSoft,
                     ]}
                   >
-                    {nextRound.attendeeIds.includes('m1')
+                    {nextRound.attendeeIds.includes(myId)
                       ? '참석 완료 (누르면 취소)'
                       : '버튼 한 번으로 참석하기'}
                   </Text>
                 </Pressable>
               </View>
             )}
-
-            <View style={styles.card}>
-              <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                이번 달 회비 잔액
-              </Text>
-              <Text style={[styles.balanceText, { fontSize: fs(26) }]}>
-                {formatWon(summary.balance)}
-              </Text>
-              <Text style={[styles.mutedText, { fontSize: fs(14) }]}>
-                납부 {summary.paidMemberCount}명 · 미납{' '}
-                {summary.unpaidMembers.length}명
-              </Text>
-            </View>
           </View>
         )}
 
@@ -524,26 +774,11 @@ function ParkGolfOneMobileApp() {
                               {formatRelativeToPar(winner.relative)})
                             </Text>
                           )}
-                          {standings.map((s, idx) => (
-                            <Text
-                              key={s.memberId}
-                              style={[styles.bodyText, { fontSize: fs(14) }]}
-                            >
-                              {idx === 0
-                                ? '🥇'
-                                : idx === 1
-                                  ? '🥈'
-                                  : idx === 2
-                                    ? '🥉'
-                                    : `${idx + 1}.`}{' '}
-                              {s.name} · {s.total}타
-                            </Text>
-                          ))}
                           <Pressable
                             style={styles.bigBtnSoft}
                             onPress={() => {
-                              setState((prev) => ({
-                                ...prev,
+                              updateWs((cur) => ({
+                                ...cur,
                                 activeScorecardId: sc.id,
                               }));
                               setSelectedHole(0);
@@ -570,7 +805,7 @@ function ParkGolfOneMobileApp() {
                 <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
                   🏆 전체 회원 순위
                 </Text>
-                {[...state.members]
+                {[...ws.members]
                   .filter((m) => m.status === '활동')
                   .sort((a, b) => a.avgScore - b.avgScore)
                   .map((m, i) => (
@@ -599,9 +834,9 @@ function ParkGolfOneMobileApp() {
           <View style={styles.sectionGap}>
             <View style={styles.card}>
               <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                우리 동호회 교류전 ({state.matches.length}건)
+                {activeClub.name} 교류전 ({ws.matches.length}건)
               </Text>
-              {state.matches.map((m) => (
+              {ws.matches.map((m) => (
                 <View key={m.id} style={styles.itemBox}>
                   <Text style={[styles.rowTitle, { fontSize: fs(16) }]}>
                     [{m.status}] {m.title}
@@ -620,7 +855,7 @@ function ParkGolfOneMobileApp() {
               <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
                 다른 동호회 찾기
               </Text>
-              {state.partnerClubs.map((club) => (
+              {rawState.partnerClubs.map((club) => (
                 <View key={club.id} style={styles.itemBox}>
                   <Text style={[styles.rowTitle, { fontSize: fs(16) }]}>
                     {club.name}
@@ -628,9 +863,6 @@ function ParkGolfOneMobileApp() {
                   <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
                     {club.region} · {club.memberCount}명 · 평균 {club.avgScore}
                     타
-                  </Text>
-                  <Text style={[styles.bodyText, { fontSize: fs(14) }]}>
-                    {club.intro}
                   </Text>
                   <Pressable
                     style={styles.bigBtnSoft}
@@ -681,9 +913,9 @@ function ParkGolfOneMobileApp() {
             {manageSub === 'members' && (
               <View style={styles.card}>
                 <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
-                  회원 관리 ({state.members.length}명)
+                  회원 관리 ({ws.members.length}명)
                 </Text>
-                {state.members.map((m) => (
+                {ws.members.map((m) => (
                   <View key={m.id} style={styles.itemBox}>
                     <Text style={[styles.rowTitle, { fontSize: fs(16) }]}>
                       {m.name} ({m.role}) · {m.status}
@@ -731,7 +963,7 @@ function ParkGolfOneMobileApp() {
                 <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
                   라운딩 예약 · 출석
                 </Text>
-                {state.reservations.map((r) => (
+                {ws.reservations.map((r) => (
                   <View key={r.id} style={styles.itemBox}>
                     <Text style={[styles.rowTitle, { fontSize: fs(16) }]}>
                       [{r.status}] {r.title}
@@ -739,15 +971,11 @@ function ParkGolfOneMobileApp() {
                     <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
                       {formatDateKorean(r.date)} · {r.time} · {r.courseName}
                     </Text>
-                    <Text style={[styles.bodyText, { fontSize: fs(14) }]}>
-                      참가비 {formatWon(r.feePerPerson)} · 신청{' '}
-                      {r.attendeeIds.length}/{r.capacity}명
-                    </Text>
                     {r.status === '모집중' && (
                       <Pressable
                         style={[
                           styles.bigBtn,
-                          r.attendeeIds.includes('m1') && styles.bigBtnSoft,
+                          r.attendeeIds.includes(myId) && styles.bigBtnSoft,
                         ]}
                         onPress={() => toggleAttendance(r.id)}
                       >
@@ -755,11 +983,11 @@ function ParkGolfOneMobileApp() {
                           style={[
                             styles.bigBtnText,
                             { fontSize: fs(14) },
-                            r.attendeeIds.includes('m1') &&
+                            r.attendeeIds.includes(myId) &&
                               styles.bigBtnTextSoft,
                           ]}
                         >
-                          {r.attendeeIds.includes('m1')
+                          {r.attendeeIds.includes(myId)
                             ? '참석 완료 (취소)'
                             : '참석 신청하기'}
                         </Text>
@@ -779,14 +1007,10 @@ function ParkGolfOneMobileApp() {
                   <Text style={[styles.balanceText, { fontSize: fs(26) }]}>
                     {formatWon(summary.balance)}
                   </Text>
-                  <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
-                    수입 {formatWon(summary.totalIncome)} · 지출{' '}
-                    {formatWon(summary.totalExpense)}
-                  </Text>
                   <Pressable
                     style={styles.bigBtnSoft}
                     onPress={() =>
-                      shareText(buildSettlementShareText(state.club, summary))
+                      shareText(buildSettlementShareText(activeClub, summary))
                     }
                   >
                     <Text style={[styles.bigBtnTextSoft, { fontSize: fs(14) }]}>
@@ -798,9 +1022,6 @@ function ParkGolfOneMobileApp() {
                 <View style={styles.card}>
                   <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
                     1/N 간편 정산 계산기
-                  </Text>
-                  <Text style={[styles.mutedText, { fontSize: fs(13) }]}>
-                    총 금액 / 인원수 입력
                   </Text>
                   <View style={styles.rowGap}>
                     <TextInput
@@ -830,7 +1051,7 @@ function ParkGolfOneMobileApp() {
                 <Text style={[styles.cardTitle, { fontSize: fs(17) }]}>
                   동호회 스토어
                 </Text>
-                {state.products.map((p) => (
+                {ws.products.map((p) => (
                   <View key={p.id} style={styles.itemBox}>
                     <Text style={[styles.rowTitle, { fontSize: fs(16) }]}>
                       {p.emoji} {p.name}
@@ -855,7 +1076,7 @@ function ParkGolfOneMobileApp() {
         )}
       </ScrollView>
 
-      {/* 하단 탭바 (5개 최상위 메뉴) */}
+      {/* 하단 탭바 */}
       <View style={styles.tabBar}>
         {(
           [
@@ -902,6 +1123,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface,
     borderBottomWidth: 1,
     borderBottomColor: palette.border,
+    gap: 8,
   },
   brand: { fontWeight: '800', color: palette.primaryDark },
   brandSub: { color: palette.textSubtle, fontWeight: '600' },
@@ -929,15 +1151,32 @@ const styles = StyleSheet.create({
   },
   heroSub: { color: palette.primarySoft, fontWeight: '600' },
   heroTitle: { color: '#FFFFFF', fontWeight: '800' },
-  heroBody: { color: palette.primaryLight, marginBottom: 8 },
+  heroBody: { color: palette.primaryLight, marginBottom: 4 },
   kakaoBtn: {
     backgroundColor: '#FEE500',
-    minHeight: 50,
-    borderRadius: 14,
+    minHeight: 46,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 10,
   },
   kakaoBtnText: { color: '#191919', fontWeight: '800' },
+  clubChip: {
+    marginRight: 8,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.28)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  clubChipActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  clubChipTitle: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
+  clubChipSub: { color: palette.primarySoft, fontSize: 12, fontWeight: '600' },
+  clubChipTextActive: { color: palette.primaryDark },
   card: {
     backgroundColor: palette.surface,
     borderRadius: 20,
@@ -946,11 +1185,6 @@ const styles = StyleSheet.create({
     borderColor: palette.border,
     gap: 10,
   },
-  noticeCard: {
-    backgroundColor: '#FFFDF5',
-    borderColor: '#E8CFA2',
-  },
-  noticeLabel: { fontWeight: '800', color: '#B34F15' },
   cardTitle: { fontWeight: '800', color: palette.text },
   bodyText: { color: palette.text, lineHeight: 22 },
   mutedText: { color: palette.textMuted },
@@ -958,7 +1192,7 @@ const styles = StyleSheet.create({
   accentValue: { fontWeight: '800', color: palette.primary, marginTop: 4 },
   bigBtn: {
     backgroundColor: palette.primary,
-    minHeight: 50,
+    minHeight: 48,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
@@ -967,7 +1201,7 @@ const styles = StyleSheet.create({
   bigBtnText: { color: '#FFFFFF', fontWeight: '800' },
   bigBtnSoft: {
     backgroundColor: palette.primaryLight,
-    minHeight: 48,
+    minHeight: 46,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1062,13 +1296,13 @@ const styles = StyleSheet.create({
   rowGap: { flexDirection: 'row', gap: 8 },
   input: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 46,
     borderWidth: 2,
     borderColor: palette.borderStrong,
     borderRadius: 12,
     paddingHorizontal: 12,
     backgroundColor: palette.surface,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     color: palette.text,
   },
