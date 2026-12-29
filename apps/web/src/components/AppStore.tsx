@@ -61,6 +61,7 @@ interface AppContextValue {
     phone: string;
     region: string;
     provider: UserProfile['provider'];
+    isNewUser?: boolean;
   }) => void;
   logout: () => void;
   clearActiveClub: () => void;
@@ -314,6 +315,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       phone: string;
       region: string;
       provider: UserProfile['provider'];
+      isNewUser?: boolean;
     }) => {
       const user: UserProfile = {
         id: makeId('u'),
@@ -327,8 +329,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         currentUser: user,
         userRegion: user.region,
         activeClubId: null,
+        myClubIds: input.isNewUser
+          ? []
+          : prev.myClubIds.length > 0
+            ? prev.myClubIds
+            : initialAppState.myClubIds,
       }));
-      showToast(`${user.name}님, 반갑습니다! 동호회를 선택하거나 개설해보세요.`);
+      showToast(
+        input.isNewUser
+          ? `${user.name}님, 가입을 환영합니다! 동호회를 참여하거나 개설해보세요.`
+          : `${user.name}님, 반갑습니다! 동호회를 선택해주세요.`
+      );
     },
     [rawState.userRegion, showToast]
   );

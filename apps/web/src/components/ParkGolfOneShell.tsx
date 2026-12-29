@@ -89,8 +89,9 @@ export function ParkGolfOneShell() {
   const [manageSubTab, setManageSubTab] = useState<ManageSubTab>('members');
   const [inviteOpen, setInviteOpen] = useState(false);
 
-  // 로그인 모달 상태
+  // 로그인 / 회원가입 모달 상태
   const [loginOpen, setLoginOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [loginHint, setLoginHint] = useState<string | null>(null);
   const [loginName, setLoginName] = useState('김성호');
   const [loginPhone, setLoginPhone] = useState('010-2345-6789');
@@ -99,8 +100,16 @@ export function ParkGolfOneShell() {
   const isLoggedIn = rawState.currentUser !== null;
   const hasSelectedClub = isLoggedIn && rawState.activeClubId !== null;
 
-  const openLoginModal = (hint?: string) => {
+  const openLoginModal = (hint?: string, mode: 'login' | 'signup' = 'login') => {
     setLoginHint(hint ?? null);
+    setAuthMode(mode);
+    if (mode === 'signup') {
+      setLoginName('');
+      setLoginPhone('');
+    } else {
+      setLoginName('김성호');
+      setLoginPhone('010-2345-6789');
+    }
     setLoginRegion(rawState.userRegion);
     setLoginOpen(true);
   };
@@ -363,39 +372,82 @@ export function ParkGolfOneShell() {
         </nav>
       )}
 
-      {/* 간편 로그인 모달 */}
+      {/* 간편 로그인 / 회원가입 모달 */}
       <Modal
         open={loginOpen}
-        title="PARKGOLF ONE 로그인"
+        title={authMode === 'signup' ? '간편 회원가입' : 'PARKGOLF ONE 로그인'}
         onClose={() => setLoginOpen(false)}
       >
         <div className="space-y-4">
+          {/* 로그인 / 신규 회원가입 탭 */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#D6DDD4] bg-[#F6F7F2] p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setLoginName('김성호');
+                setLoginPhone('010-2345-6789');
+              }}
+              className={`min-h-[2.6rem] cursor-pointer rounded-lg text-[0.9rem] font-extrabold transition ${
+                authMode === 'login'
+                  ? 'bg-[#1B5E3A] text-white shadow-xs'
+                  : 'text-[#4A5B52]'
+              }`}
+            >
+              기존 회원 로그인
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('signup');
+                setLoginName('');
+                setLoginPhone('');
+              }}
+              className={`min-h-[2.6rem] cursor-pointer rounded-lg text-[0.9rem] font-extrabold transition ${
+                authMode === 'signup'
+                  ? 'bg-[#1B5E3A] text-white shadow-xs'
+                  : 'text-[#4A5B52]'
+              }`}
+            >
+              신규 회원가입
+            </button>
+          </div>
+
           {loginHint && (
             <div className="rounded-xl bg-[#E6F2EB] p-3 text-[0.9rem] font-bold text-[#124229]">
               {loginHint}
             </div>
           )}
 
+          {authMode === 'signup' && (
+            <p className="rounded-xl bg-[#FFFDF5] border border-[#E8CFA2] p-3 text-[0.86rem] text-[#5C3D00]">
+              가입 직후 <strong>① 초대 코드로 참여 ② 우리동네 동호회 가입 ③ 새 동호회 개설</strong> 중 하나를 편하게 고를 수 있습니다!
+            </p>
+          )}
+
           <button
             type="button"
             onClick={() => {
               login({
-                name: loginName,
-                phone: loginPhone,
+                name: loginName || (authMode === 'signup' ? '신규회원' : '김성호'),
+                phone: loginPhone || '010-0000-0000',
                 region: loginRegion,
                 provider: 'kakao',
+                isNewUser: authMode === 'signup',
               });
               setLoginOpen(false);
               setActiveTab('home');
             }}
             className="flex min-h-[3.25rem] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#FEE500] px-4 text-[1rem] font-extrabold text-[#191919] shadow-xs transition hover:bg-[#F5DC00]"
           >
-            카카오로 3초 간편 시작 (체험)
+            {authMode === 'signup'
+              ? '카카오로 3초 간편 가입 (체험)'
+              : '카카오로 3초 로그인 (체험)'}
           </button>
 
           <div className="relative py-1 text-center text-[0.82rem] font-bold text-[#687A70]">
             <span className="relative z-10 bg-white px-3">
-              또는 이름·전화번호로 로그인
+              또는 이름·전화번호 입력
             </span>
             <div className="absolute inset-x-0 top-1/2 border-t border-[#D6DDD4]" />
           </div>
@@ -409,6 +461,7 @@ export function ParkGolfOneShell() {
                 phone: loginPhone,
                 region: loginRegion,
                 provider: 'phone',
+                isNewUser: authMode === 'signup',
               });
               setLoginOpen(false);
               setActiveTab('home');
@@ -452,7 +505,9 @@ export function ParkGolfOneShell() {
               </select>
             </div>
             <BigButton type="submit" className="w-full">
-              로그인하기
+              {authMode === 'signup'
+                ? '가입하고 동호회 시작하기'
+                : '로그인하기'}
             </BigButton>
           </form>
         </div>

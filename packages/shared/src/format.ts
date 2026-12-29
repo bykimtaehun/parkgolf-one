@@ -34,6 +34,19 @@ export function buildInviteMessage(club: ClubInfo, baseUrl?: string): string {
   ].join('\n');
 }
 
+export function normalizeInviteCode(code: string): string {
+  return code.trim().toUpperCase().replace(/\s+/g, '');
+}
+
+export function findClubByInviteCode(
+  clubs: ClubInfo[],
+  code: string
+): ClubInfo | undefined {
+  const normalized = normalizeInviteCode(code);
+  if (!normalized) return undefined;
+  return clubs.find((c) => normalizeInviteCode(c.inviteCode) === normalized);
+}
+
 export function buildRoundNoticeMessage(
   club: ClubInfo,
   reservation: Reservation

@@ -7,10 +7,12 @@ import {
   Flag,
   Flame,
   Heart,
+  KeyRound,
   MapPin,
   Megaphone,
   Pencil,
   Plus,
+  Search,
   Share2,
   Trophy,
   Users,
@@ -20,6 +22,7 @@ import {
   REGION_OPTIONS,
   buildInviteMessage,
   calculateFinancialSummary,
+  findClubByInviteCode,
   formatDateKorean,
   formatWon,
   type ClubInfo,
@@ -63,9 +66,19 @@ export function HomeView({
   const [clubRegion, setClubRegion] = useState<string>(rawState.userRegion);
   const [clubCourse, setClubCourse] = useState('');
   const [clubDues, setClubDues] = useState(20000);
-  const [clubOwner, setClubOwner] = useState('김성호');
+  const [clubOwner, setClubOwner] = useState(
+    rawState.currentUser?.name || '김성호'
+  );
   const [clubIntro, setClubIntro] = useState('');
   const [clubBank, setClubBank] = useState('');
+
+  // 초대 코드 참여 모달
+  const [openInviteCode, setOpenInviteCode] = useState(false);
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const matchedClubByCode = useMemo(
+    () => findClubByInviteCode(rawState.clubs, inviteCodeInput),
+    [inviteCodeInput, rawState.clubs]
+  );
 
   const myClubs = useMemo(
     () =>
@@ -200,45 +213,121 @@ export function HomeView({
                   {rawState.currentUser?.name}님, 반갑습니다!
                 </p>
                 <h1 className="mt-1 text-[1.45rem] font-extrabold tracking-tight sm:text-[1.65rem]">
-                  어느 동호회로 들어갈까요?
+                  {myClubs.length === 0
+                    ? '어떻게 시작할까요?'
+                    : '어느 동호회로 들어갈까요?'}
                 </h1>
                 <p className="mt-1 text-[0.92rem] text-[#E6F2EB]">
-                  내 동호회를 선택하거나 새 동호회를 개설하면 전용 메뉴가 열립니다.
+                  {myClubs.length === 0
+                    ? '초대 코드로 바로 참여하거나, 우리동네 동호회 가입·개설을 선택하세요.'
+                    : '내 동호회를 선택하거나 새 동호회를 개설하면 전용 메뉴가 열립니다.'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpenCreateClub(true)}
-                className="inline-flex min-h-[2.95rem] cursor-pointer items-center gap-1.5 rounded-xl bg-[#D96B27] px-4 py-2 text-[0.92rem] font-extrabold text-white shadow-sm transition hover:bg-[#C25C1D]"
-              >
-                <Plus className="h-5 w-5" />
-                동호회 개설
-              </button>
-            </div>
-
-            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {myClubs.map((club) => (
+              <div className="flex flex-wrap gap-2">
                 <button
-                  key={club.id}
                   type="button"
                   onClick={() => {
-                    switchClub(club.id);
-                    onNavigate('home');
+                    setInviteCodeInput('');
+                    setOpenInviteCode(true);
                   }}
-                  className="cursor-pointer rounded-2xl bg-white p-4 text-left text-[#14211A] shadow-sm transition hover:bg-[#F2F8F4]"
+                  className="inline-flex min-h-[2.95rem] cursor-pointer items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-[0.9rem] font-extrabold text-white transition hover:bg-white/25"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[1.06rem] font-extrabold">
-                      {club.name}
-                    </span>
-                    <ChevronRight className="h-5 w-5 shrink-0 text-[#1B5E3A]" />
-                  </div>
+                  <KeyRound className="h-4 w-4" />
+                  초대 코드 입력
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClubOwner(rawState.currentUser?.name || '김성호');
+                    setOpenCreateClub(true);
+                  }}
+                  className="inline-flex min-h-[2.95rem] cursor-pointer items-center gap-1.5 rounded-xl bg-[#D96B27] px-4 py-2 text-[0.92rem] font-extrabold text-white shadow-sm transition hover:bg-[#C25C1D]"
+                >
+                  <Plus className="h-5 w-5" />
+                  동호회 개설
+                </button>
+              </div>
+            </div>
+
+            {myClubs.length === 0 ? (
+              /* 신규 가입자용 자연스러운 3단계 시작 카드 */
+              <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInviteCodeInput('');
+                    setOpenInviteCode(true);
+                  }}
+                  className="flex cursor-pointer flex-col items-start rounded-2xl bg-white p-4 text-left text-[#14211A] shadow-sm transition hover:bg-[#F2F8F4]"
+                >
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F1FD] text-[#174EA6]">
+                    <KeyRound className="h-5 w-5" />
+                  </span>
+                  <p className="mt-3 text-[1.05rem] font-extrabold">
+                    ① 초대 코드로 참여
+                  </p>
                   <p className="mt-1 text-[0.84rem] text-[#4A5B52]">
-                    {club.region} · {club.homeCourse} · {club.memberCount}명
+                    카톡으로 받은 6자리 코드(예: SOL2026)로 바로 가입
                   </p>
                 </button>
-              ))}
-            </div>
+                <a
+                  href="#local-clubs-section"
+                  className="flex cursor-pointer flex-col items-start rounded-2xl bg-white p-4 text-left text-[#14211A] shadow-sm transition hover:bg-[#F2F8F4]"
+                >
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E6F2EB] text-[#155E34]">
+                    <Search className="h-5 w-5" />
+                  </span>
+                  <p className="mt-3 text-[1.05rem] font-extrabold">
+                    ② 우리동네 동호회 가입
+                  </p>
+                  <p className="mt-1 text-[0.84rem] text-[#4A5B52]">
+                    {rawState.userRegion} 근처 인기 동호회 둘러보고 가입
+                  </p>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClubOwner(rawState.currentUser?.name || '김성호');
+                    setOpenCreateClub(true);
+                  }}
+                  className="flex cursor-pointer flex-col items-start rounded-2xl bg-white p-4 text-left text-[#14211A] shadow-sm transition hover:bg-[#FFF5EE]"
+                >
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDEEE4] text-[#B34F15]">
+                    <Plus className="h-5 w-5" />
+                  </span>
+                  <p className="mt-3 text-[1.05rem] font-extrabold">
+                    ③ 새 동호회 직접 개설
+                  </p>
+                  <p className="mt-1 text-[0.84rem] text-[#4A5B52]">
+                    30초 만에 동호회를 만들고 카톡 초대 링크 발급
+                  </p>
+                </button>
+              </div>
+            ) : (
+              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {myClubs.map((club) => (
+                  <button
+                    key={club.id}
+                    type="button"
+                    onClick={() => {
+                      switchClub(club.id);
+                      onNavigate('home');
+                    }}
+                    className="cursor-pointer rounded-2xl bg-white p-4 text-left text-[#14211A] shadow-sm transition hover:bg-[#F2F8F4]"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[1.06rem] font-extrabold">
+                        {club.name}
+                      </span>
+                      <ChevronRight className="h-5 w-5 shrink-0 text-[#1B5E3A]" />
+                    </div>
+                    <p className="mt-1 text-[0.84rem] text-[#4A5B52]">
+                      {club.region} · {club.homeCourse} · {club.memberCount}명
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
         </>
       ) : (
@@ -336,6 +425,7 @@ export function HomeView({
       )}
 
       {/* 우리동네 인기 동호회 */}
+      <div id="local-clubs-section" className="scroll-mt-24">
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div>
@@ -364,6 +454,7 @@ export function HomeView({
           {localPopularClubs.map((club) => renderClubCard(club))}
         </div>
       </Card>
+      </div>
 
       {/* 전국 인기 동호회 TOP */}
       <Card>
@@ -467,6 +558,64 @@ export function HomeView({
         )}
       </div>
       )}
+
+      {/* 초대 코드로 동호회 참여 모달 */}
+      <Modal
+        open={openInviteCode}
+        title="초대 코드로 동호회 참여"
+        onClose={() => setOpenInviteCode(false)}
+      >
+        <div className="space-y-4">
+          <p className="text-[0.9rem] text-[#4A5B52]">
+            총무님이나 지인에게 카카오톡으로 받은 초대 코드를 입력하세요.
+            <br />
+            <span className="text-[0.82rem] text-[#687A70]">
+              체험용 코드: <strong>SOL2026</strong>, <strong>SUN2026</strong>,{' '}
+              <strong>MOK2026</strong>
+            </span>
+          </p>
+          <div>
+            <FieldLabel htmlFor="invite-code-input">초대 코드</FieldLabel>
+            <input
+              id="invite-code-input"
+              className={`${inputClassName} uppercase tracking-widest`}
+              value={inviteCodeInput}
+              onChange={(e) => setInviteCodeInput(e.target.value)}
+              placeholder="예: SOL2026"
+            />
+          </div>
+
+          {inviteCodeInput.trim().length > 0 &&
+            (matchedClubByCode ? (
+              <div className="rounded-2xl border-2 border-[#CFE6D8] bg-[#F2F8F4] p-4">
+                <p className="text-[0.82rem] font-bold text-[#155E34]">
+                  초대 코드와 일치하는 동호회를 찾았어요!
+                </p>
+                <p className="mt-1 text-[1.1rem] font-extrabold text-[#124229]">
+                  {matchedClubByCode.name}
+                </p>
+                <p className="mt-0.5 text-[0.86rem] text-[#4A5B52]">
+                  {matchedClubByCode.region} · {matchedClubByCode.homeCourse} ·
+                  회원 {matchedClubByCode.memberCount}명
+                </p>
+                <BigButton
+                  className="mt-3 w-full"
+                  onClick={() => {
+                    joinClub(matchedClubByCode.id);
+                    setOpenInviteCode(false);
+                    onNavigate('home');
+                  }}
+                >
+                  이 동호회에 참여하고 시작하기
+                </BigButton>
+              </div>
+            ) : (
+              <p className="rounded-xl bg-[#FCE8E6] p-3 text-[0.88rem] font-bold text-[#A42218]">
+                일치하는 초대 코드가 없습니다. 철자를 다시 확인해 주세요.
+              </p>
+            ))}
+        </div>
+      </Modal>
 
       {/* 새 동호회 개설 모달 */}
       <Modal

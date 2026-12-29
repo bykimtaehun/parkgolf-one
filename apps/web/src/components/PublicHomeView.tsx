@@ -25,7 +25,7 @@ import { Badge, BigButton, Card } from './ui';
 export function PublicHomeView({
   onRequestLogin,
 }: {
-  onRequestLogin: (hint?: string) => void;
+  onRequestLogin: (hint?: string, mode?: 'login' | 'signup') => void;
 }) {
   const { rawState, setUserRegion, toggleLikeClub } = useAppStore();
 
@@ -185,11 +185,14 @@ export function PublicHomeView({
             <button
               type="button"
               onClick={() =>
-                onRequestLogin('새 동호회를 개설하려면 먼저 로그인해 주세요.')
+                onRequestLogin(
+                  '신규 가입 후 초대 코드 참여·동호회 가입·새 동호회 개설을 바로 선택할 수 있어요.',
+                  'signup'
+                )
               }
               className="inline-flex min-h-[3.2rem] cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-white/40 bg-white/10 px-5 py-3 text-[0.98rem] font-extrabold text-white transition hover:bg-white/20"
             >
-              <Plus className="h-5 w-5" />새 동호회 개설하기
+              <Plus className="h-5 w-5" />회원가입 · 동호회 시작
             </button>
           </div>
         </div>
